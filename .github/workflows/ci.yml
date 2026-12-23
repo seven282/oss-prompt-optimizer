@@ -5,24 +5,41 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Weekly order-dependence probe (shuffle-test below). Every other job is
+  # skipped on schedule: five real-host compat boots must not ride along
+  # just to shuffle the unit suite.
+  schedule:
+    - cron: '17 3 * * 1'
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A main run is never cancelled: its compat-matrix legs are the evidence
+  # behind the manifest's dshReleases verdicts, and a cancelled leg reads as
+  # "not run" exactly when a release decision needs it. PR runs still cancel.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build-test:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # engines.node >=22 is the store contract, so 22 is the floor leg;
+        # 24 proves the plugin also runs on the runtime current hosts ship.
+        node: [22, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -30,12 +47,36 @@ jobs:
         # Covers both `src`/`tests` (tsconfig.json) and the hand-written client
         # half (tsconfig.client.json) — the file behind the 1.8.2 / 1.8.3 incidents.
         run: pnpm typecheck
-      # Coverage gate: the suite plus the 95% four-dimension threshold in
-      # vitest.config.ts (statements / branches / functions / lines). A single
-      # `pnpm test` step would leave the decision paths unmeasured — this is the
-      # invariant, so it replaces the plain run rather than doubling it.
+      # Coverage gate, Node 22 leg only: src/ at 95% on all four dimensions
+      # plus per-file floors, client/client.js at its own ratchet floor
+      # (vitest.config.ts + scripts/check-coverage.mjs). Thresholds are one
+      # canonical measurement; running them on both Node legs would only
+      # manufacture jitter. The 24 leg runs the plain suite below.
       - name: Test + coverage gate
+        if: matrix.node == 22
         run: pnpm test:coverage
+      - name: Coverage summary
+        if: always() && matrix.node == 22
+        run: |
+          if [ -f coverage/uncovered.md ]; then
+            cat coverage/uncovered.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Coverage — uncovered lines" >> "$GITHUB_STEP_SUMMARY"
+            echo "coverage/uncovered.md was not produced (coverage run failed before check-coverage)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Test
+        if: matrix.node != 22
+        run: pnpm test
+      # Docs and format gates, Node 22 leg only (same single-measurement
+      # reasoning as coverage; both are platform-independent text checks).
+      # check:docs is advisory inside preflight (P12 WARN) but blocking
+      # here via --strict: machine-checkable drift must not merge.
+      - name: Docs gate (strict)
+        if: matrix.node == 22
+        run: pnpm check:docs --strict
+      - name: Format check
+        if: matrix.node == 22
+        run: pnpm check:format
       - name: Build
         run: pnpm build
       # Gate the invariants that keep the plugin from ever blocking the host:
@@ -63,23 +104,34 @@ jobs:
   # release the manifest claims in `dshReleases`: a verdict is only honest if
   # something actually boots that host.
   #
-  # Main pushes and manual dispatch only, never PRs: three boots per review
-  # would tax the fast path the build-test job exists to keep. Skipped legs are
-  # visible in the Actions UI rather than silently green.
+  # PRs boot only the newest claimed release — five boots per review would
+  # tax the fast path the build-test job exists to keep, but zero boots meant
+  # a host-breaking change was only discovered after merge. Main pushes and
+  # manual dispatch boot every leg. The version list below mirrors
+  # `dsh.compatibility.dshReleases` in package.json (the single source of
+  # truth); tests/ci-compat-contract.test.ts fails if the two drift, because
+  # a workflow matrix cannot read the manifest before checkout. Each leg's
+  # Node follows that host's declared engines: dsh 0.2.2-* declares
+  # `>=24.9.0` and 0.3.0-rc.4 declares `^24.22.3 || >=26.13.1`, while
+  # 0.2.0-rc.2 / 0.2.1-rc.3 declare none and stay on Node 22.
   compat-matrix:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        dsh: ['0.2.0-rc.2', '0.2.1-rc.3', '0.2.2-rc.1', '0.2.2-rc.5']
+        # Per-leg Node follows the host's declared engines (see the job
+        # comment): 0.2.2+ legs run Node 24, the two earliest legs Node 22.
+        include: ${{ github.event_name == 'pull_request' && fromJSON('[{"dsh":"0.3.0-rc.4","node":24}]') || fromJSON('[{"dsh":"0.2.0-rc.2","node":22},{"dsh":"0.2.1-rc.3","node":22},{"dsh":"0.2.2-rc.1","node":24},{"dsh":"0.2.2-rc.5","node":24},{"dsh":"0.3.0-rc.4","node":24}]') }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -89,6 +141,14 @@ jobs:
         # A prefix install, not `-g`: the runner's global tree stays untouched so
         # legs cannot see each other's host.
         run: npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/host" "@deepseek-ai/dsh@${{ matrix.dsh }}"
+      - name: Record the resolved host dependency tree
+        # The verdict is about the tree npm actually resolved for this leg,
+        # not the version string we asked for: keep the full tree as evidence
+        # and the top level in the log. `npm ls` exits non-zero on extraneous
+        # or invalid entries — that is data for the record, not a leg failure.
+        run: |
+          npm ls --prefix "$RUNNER_TEMP/host" --depth=0 || true
+          npm ls --prefix "$RUNNER_TEMP/host" --json > "host-deps-${{ matrix.dsh }}.json" || true
       - name: E3 acceptance
         run: >-
           node scripts/e3-acceptance.mjs
@@ -96,36 +156,95 @@ jobs:
           --json "e3-${{ matrix.dsh }}.json"
       - name: Keep the evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e3-${{ matrix.dsh }}
-          path: e3-${{ matrix.dsh }}.json
-          if-no-files-found: warn
+          path: |
+            e3-${{ matrix.dsh }}.json
+            host-deps-${{ matrix.dsh }}.json
+          # Missing evidence is a failed leg, not a warning: a green run
+          # without its E3 record would silently void the verdict.
+          if-no-files-found: error
 
-  # Advisory only: a fresh upstream advisory must not red-light an unrelated,
-  # correct PR (the vitest 3→4 forced upgrade started exactly this way).
-  # The blocking signal for new dependencies on PRs is handled by review;
-  # Dependabot (dependabot.yml) surfaces known advisories weekly.
+  # Advisory for findings, blocking for infrastructure: a fresh upstream
+  # advisory must not red-light an unrelated, correct PR (the vitest 3→4
+  # forced upgrade started exactly this way), so known vulnerabilities are a
+  # warning annotation. But "the audit never ran" (pnpm missing, network
+  # down, unparseable output) must turn the job red — the old job-level
+  # continue-on-error swallowed both alike. Dependabot (dependabot.yml)
+  # surfaces known advisories weekly; review gates new dependencies on PRs.
   audit:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
       - name: Audit dependencies (advisory)
-        run: pnpm audit --audit-level=high
+        id: audit
+        continue-on-error: true
+        run: |
+          set +e
+          pnpm audit --audit-level=high --json > "$RUNNER_TEMP/audit.json" 2> "$RUNNER_TEMP/audit.err"
+          code=$?
+          # Classify by the report, not the exit code alone: pnpm exits
+          # non-zero both for "vulnerabilities found" and for "could not
+          # reach the registry", and only the first is advisory.
+          kind=$(node -e '
+            const fs = require("node:fs");
+            try {
+              const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const counts = report.metadata?.vulnerabilities ?? {};
+              const found = (counts.high ?? 0) + (counts.critical ?? 0);
+              console.log(found > 0 ? "vulnerabilities" : "clean");
+            } catch {
+              console.log("infrastructure");
+            }
+          ' "$RUNNER_TEMP/audit.json")
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          case "$kind" in
+            clean)
+              echo "pnpm audit: no high or critical advisories."
+              ;;
+            vulnerabilities)
+              echo "::warning title=pnpm audit::High or critical advisories present (advisory only; see the audit report in this log)."
+              cat "$RUNNER_TEMP/audit.json"
+              ;;
+            *)
+              echo "pnpm audit did not produce a usable report (exit $code):"
+              cat "$RUNNER_TEMP/audit.err"
+              ;;
+          esac
+      - name: Fail when the audit itself could not run
+        if: steps.audit.outputs.kind == 'infrastructure' || steps.audit.outputs.kind == ''
+        run: |
+          echo "::error title=pnpm audit::Audit infrastructure failed; treating as a job failure, not as a clean result."
+          exit 1
 
   # Windows is where both real-machine incidents lived (reg.exe probing, CRLF,
-  # `process.exit()` + libuv fail-fast, spawnSync EBUSY) — so the second matrix
-  # leg runs the cheap, high-signal steps only; build/preflight stay on Linux.
+  # `process.exit()` + libuv fail-fast, spawnSync EBUSY) — so this leg runs
+  # typecheck + test + build, then proves the committed lib/ is byte-identical
+  # to a Windows build. .gitattributes pins the whole tree to eol=lf, so a
+  # Windows checkout cannot manufacture CRLF drift; any diff here is real
+  # (stale artifact, or a platform-dependent build output). Coverage stays
+  # on the Linux Node 22 leg (single canonical measurement); preflight's
+  # offline steps duplicate the Linux leg without Windows signal.
   windows-test:
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -135,3 +254,29 @@ jobs:
         run: pnpm typecheck
       - name: Test
         run: pnpm test
+      - name: Build
+        run: pnpm build
+      - name: lib/ drift check
+        run: git diff --exit-code -- lib
+
+  # Weekly shuffled-order run: catches tests that pass only because an
+  # earlier file warmed a cache, registry or module singleton. Schedule-only
+  # (see the trigger comment); the seed vitest prints in the log reproduces
+  # a failure locally with --sequence.seed=<seed>.
+  shuffle-test:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Test (shuffled order)
+        run: pnpm exec vitest run --sequence.shuffle
