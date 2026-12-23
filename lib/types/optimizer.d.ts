@@ -155,6 +155,8 @@ export declare class PromptOptimizerService extends Service {
     /** Report a real pipeline stage to the caller's observer, if any. */
     private reportProgress;
     isContextAware(): boolean;
+    /** The configured output style (command layer renders /template in it). */
+    getOutputStyle(): 'sections' | 'plain' | 'role-task-goal';
     /**
      * Whether eval session mining is enabled by configuration. The command
      * layer reads this to refuse `--mine` explicitly instead of letting the
@@ -178,11 +180,16 @@ export declare class PromptOptimizerService extends Service {
      * output lost, in the role-document language.
      */
     private goalDiagnosis;
-    /** Purity-gate diagnosis (1.6.3): the output carried meta/methodology content. */
+    /**
+     * Purity-gate diagnosis: the output carried meta/methodology content.
+     * The shape named in the correction follows the active output style —
+     * telling a plain/RTG run to emit "the four sections" would fight the
+     * very contract validation enforces.
+     */
     private metaContentDiagnosis;
     /** TTL for a session's registered goal (P2 会话级目标注册表). */
     private static readonly GOAL_TTL_MS;
-    /** Cap on registered sessions; the oldest entry is evicted beyond it. */
+    /** Cap on registered sessions; the least recently used entry is evicted beyond it. */
     private static readonly GOAL_REGISTRY_MAX;
     /** Clean interval for expired registry entries (5 minutes). */
     private static readonly GOAL_REGISTRY_CLEAN_INTERVAL;

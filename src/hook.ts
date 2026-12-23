@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { probeCapabilities, PROMPT_OPTIMIZER_MESSAGE_SOURCE, type Capabilities } from './compat/capability.js'
 import type { Config } from './config.js'
-import { contextMessageText, gatherConversationContext, sessionCacheScope } from './context.js'
+import { contextMessageRole, contextMessageText, gatherConversationContext, sessionCacheScope, sessionIdFromAgent } from './context.js'
 import { OptimizeError, OptimizeErrorCode } from './errors.js'
 import type { PromptOptimizerService } from './optimizer.js'
 
@@ -135,15 +135,26 @@ export function registerAutoOptimizeHook(
         // Context-aware mode: the messages before this one are the
         // conversation context; the instruction itself is excluded.
         const context = config.contextAware
-          ? gatherConversationContext(payload.messages.slice(0, index), {
-              maxMessages: config.contextMaxMessages,
-              maxTokens: config.contextMaxTokens,
-            })
+          ? gatherConversationContext(
+              payload.messages.slice(0, index).map((prior) => ({
+                content: prior.content,
+                role: contextMessageRole(prior as unknown as { content: string; role?: unknown }),
+              })),
+              {
+                maxMessages: config.contextMaxMessages,
+                maxTokens: config.contextMaxTokens,
+              },
+            )
           : ''
+        // Same source as the cache scope: a real session id wires the
+        // session-goal registry; no id → no sessionId (never a shared
+        // global entry).
+        const sessionId = sessionIdFromAgent(payload.agent)
         try {
           const result = await service.optimize(instruction, {
             signal: payload.signal,
             cacheScope: sessionCacheScope(payload.agent, 'hook'),
+            ...(sessionId !== undefined ? { sessionId } : {}),
             ...(context.length > 0 ? { context } : {}),
           })
           if (result.optimized) {

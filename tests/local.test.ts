@@ -67,7 +67,7 @@ describe('goal-aware scores (1.6.1 hybrid)', () => {
     expect(withProfile).toContain('约束：')
     // 诊断注入（目标对齐重试路径）。
     const withDiag = buildRefinePrompt('## Role\n资深数据分析师', '分析这份销售数据的趋势', false, rich, 'missing: 约束：结论先行')
-    expect(withDiag).toContain('上一次输出未体现以下目标/约束')
+    expect(withDiag).toContain('上一次输出存在以下问题')
   })
 })
 
@@ -223,8 +223,8 @@ describe('local branch matrix', () => {
     // No profile → no anchor block at all.
     expect(buildRefinePrompt('seed', 'x', false)).not.toContain('目标与约束')
     // A diagnosis is appended when present, skipped when empty.
-    expect(buildRefinePrompt('seed', 'x', false, profile, '缺少受众')).toContain('上一次输出未体现')
-    expect(buildRefinePrompt('seed', 'x', false, profile, '')).not.toContain('上一次输出未体现')
+    expect(buildRefinePrompt('seed', 'x', false, profile, '缺少受众')).toContain('上一次输出存在以下问题')
+    expect(buildRefinePrompt('seed', 'x', false, profile, '')).not.toContain('上一次输出存在以下问题')
     expect(buildRefinePrompt('seed', 'x', true, profile, undefined, 'role-task-goal')).toContain('Role:, Task:, Goal:')
     expect(buildRefinePrompt('seed', 'x', false, profile, undefined, 'role-task-goal')).toContain('只输出三行标签')
   })
@@ -246,7 +246,7 @@ describe('local render matrix', () => {
   it('appends an English diagnosis to the refine prompt', () => {
     const profile = buildSituationProfile('帮我写周报，面向 CTO')
     const en = buildRefinePrompt('seed', 'write a report', true, profile, 'audience')
-    expect(en).toContain('the previous attempt missed')
+    expect(en).toContain('the previous attempt had the following problem')
   })
 
   it('renders a goal sentence into the context block in both languages', () => {

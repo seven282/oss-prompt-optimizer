@@ -389,11 +389,11 @@ describe('/template quick command (1.5.1)', () => {
     const res = (await tmpl.handler(invocation('周报 总结本周进展和下周计划'))) as { kind: string; text: string }
     expect(res.kind).toBe('success')
     const text = res.text
-    // No section headers in plain mode.
-    expect(text).not.toContain('## Role')
-    expect(text).not.toContain('## Task')
-    expect(text).not.toContain('## Context')
-    expect(text).not.toContain('## Format')
+    // Pre-filled in the configured output style (sections in this fixture).
+    expect(text).toContain('## Role')
+    expect(text).toContain('## Task')
+    expect(text).toContain('## Context')
+    expect(text).toContain('## Format')
     // 预填版为完整成品（本地渲染，非占位符骨架）。
     expect(text).toContain('撰写周报')
     expect(text).not.toContain('{{')

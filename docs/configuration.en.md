@@ -74,7 +74,7 @@ the hot path is byte-identical to before.
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `contextAware` | boolean | `true` | Inject the recent conversation before the current instruction (through the `{{上下文信息}}` placeholder and its treat-as-data guardrail) so the result fits what was being discussed. In four-heading mode the facts may fill `## Context` (embedded instructions are still never executed). The hook reads `agent/pre-step` messages, `/optimize` reads the session transcript; both are best-effort |
+| `contextAware` | boolean | `true` | Inject the recent conversation before the current instruction (through the `{{上下文信息}}` placeholder and its treat-as-data guardrail) so the result fits what was being discussed. In four-heading mode the facts may fill `## Context` (embedded instructions are still never executed). The hook reads `agent/pre-step` messages, `/optimize` reads the session transcript; both are best-effort. Each message carries a speaker label (`[user]`/`[assistant]`, `[unknown]` when missing) inside a deterministic data fence; over the token budget whole oldest messages drop first, and dedup keeps the last occurrence |
 | `contextMaxMessages` | int 0–100 | `10` | Ceiling on recent messages collected; `0` disables it |
 | `contextMaxTokens` | int ≥0 | `800` | Token budget for the context; overflow is truncated to the longest prefix plus a marker. `0` disables truncation |
 
@@ -89,7 +89,7 @@ the hot path is byte-identical to before.
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `localTemplate` | `'on'` \| `'off'` \| `'hybrid'` | `'off'` | Local template path: structured subcategory scenes (weekly report, email, data analysis, deployment…) are rendered by the pure-function layer into a finished four-section result (zero tokens, ~5 ms). `off` (default) disables it entirely and always runs the LLM pipeline (most predictable). `on` renders locally on a subcategory hit (0 tokens, fastest). `hybrid` renders directly when the goal anchors align (`goalAnchorsScore` ≥ `hybridAlignThreshold`) and otherwise goes to the LLM (`refined: true`). ⚠️ `'auto'` was removed in 1.8.0 — writing it **fails config loading** |
+| `localTemplate` | `'on'` \| `'off'` \| `'hybrid'` | `'off'` | Local template path: structured subcategory scenes (weekly report, email, data analysis, deployment…) are rendered by the pure-function layer in the configured `outputStyle` (plain / four sections / three labels; zero tokens, ~5 ms). `off` (default) disables it entirely and always runs the LLM pipeline (most predictable). `on` renders locally on a subcategory hit (0 tokens, fastest). `hybrid` renders directly when the goal anchors align (`goalAnchorsScore` ≥ `hybridAlignThreshold`) and otherwise goes to the LLM (`refined: true`). ⚠️ `'auto'` was removed in 1.8.0 — writing it **fails config loading** |
 | `hybridAlignThreshold` | number 0–1 | `0.4` | Anchor-alignment threshold for `hybrid`: below it the local result is refined; at or above it the result is returned as is. `0.4` refines only bare instructions with no goal anchor at all; `0.8` refines almost everything |
 
 ## Streaming
@@ -105,7 +105,7 @@ the hot path is byte-identical to before.
 | `examples` | array | built-in fallback | few-shot `[{input, output}]` pairs injected into the meta-prompt (`sections` mode only). When unset, one built-in pair is chosen from the task type and the role document's language (code/writing/analysis/ops, four pairs per language, `other` falls back to writing; a subcategory hit wins — `code-bugfix` gets a root-cause → minimal-fix → regression example). An explicit value overrides the built-ins |
 | `builtinExamples` | boolean | `true` | Whether to inject built-in examples when `examples` is unset; `false` turns them off entirely (saves ~200 input tokens per call on short instructions) |
 | `templateId` | string | `'default'` | Role-document template set id (only the built-in `'default'` exists; an unknown id throws at load) |
-| `metaPromptTemplate` | object | none | Custom role-document skeletons (individual fields optional, missing languages fall back). Each skeleton must keep its data placeholder(s), the `{{输出结构}}`/`{{自查}}` blocks and the treat-as-data guardrail; a violation throws at load |
+| `metaPromptTemplate` | object | none | Custom role-document skeletons (individual fields optional, missing languages fall back). Each skeleton must keep its data placeholder(s), the `{{输出结构}}`/`{{自查}}` blocks and the treat-as-data guardrail; a violation throws at load. Put the shape rule in the `{{形态规则}}` slot (mutually exclusive per `outputStyle`); legacy skeletons without it still load — a known plain-style line is replaced, otherwise the rule is prepended — but please migrate to `{{形态规则}}` instead of hard-coding a no-headings line |
 
 ## Model routing
 

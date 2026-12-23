@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { probeCapabilities, type Capabilities } from './compat/capability.js'
 import type { Config } from './config.js'
-import { sessionCacheScope } from './context.js'
+import { sessionCacheScope, sessionIdFromAgent } from './context.js'
 import { OptimizeErrorCode } from './errors.js'
 import type { OptimizeResult, PromptOptimizerService } from './optimizer.js'
 
@@ -133,9 +133,11 @@ export function registerPromptOptimizeTool(
       timeoutMs: config.timeoutMs,
       isConcurrencySafe: () => true,
       async execute(args, exec) {
+        const sessionId = sessionIdFromAgent(exec.agent)
         const base = {
           signal: exec.signal,
           cacheScope: sessionCacheScope(exec.agent, 'tool'),
+          ...(sessionId !== undefined ? { sessionId } : {}),
           ...(args.temperature !== undefined ? { temperature: args.temperature } : {}),
           ...(args.maxTokens !== undefined ? { maxTokens: args.maxTokens } : {}),
           ...(args.localTemplate !== undefined ? { localTemplate: args.localTemplate as 'on' | 'off' | 'hybrid' } : {}),

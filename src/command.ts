@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import { OptimizeError, OptimizeErrorCode, OPTIMIZE_ERROR_TEXT } from './errors.js'
-import { gatherConversationContext, sessionCacheScope, type ContextMessage } from './context.js'
+import { contextMessageRole, gatherConversationContext, sessionCacheScope, sessionIdFromAgent, type ContextMessage } from './context.js'
 import { detectLanguage, matchScene, renderSceneTemplate } from './meta.js'
 import type { TaskSubtype } from './situation.js'
 import { buildLocalTemplate, localTemplateGate } from './local.js'
@@ -38,10 +38,13 @@ function sessionContext(
     const prior = messages.slice(0, -1)
     if (prior.length === 0) return undefined
     const bounds = service.contextConfig()
-    return gatherConversationContext(prior, {
-      maxMessages: bounds.maxMessages,
-      maxTokens: bounds.maxTokens,
-    })
+    return gatherConversationContext(
+      prior.map((message) => ({ content: message.content, role: contextMessageRole(message) })),
+      {
+        maxMessages: bounds.maxMessages,
+        maxTokens: bounds.maxTokens,
+      },
+    )
   } catch {
     // Context is best-effort; never fail the command over it.
     return undefined
@@ -109,10 +112,12 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
     }
     try {
       const context = sessionContext(invocation.agent as { session?: unknown }, service)
+      const sessionId = sessionIdFromAgent(invocation.agent)
       const result = await service.optimize(text, {
         signal: invocation.signal,
         senseNeeds,
         cacheScope: sessionCacheScope(invocation.agent, 'command'),
+        ...(sessionId !== undefined ? { sessionId } : {}),
         ...(context !== undefined && context.length > 0 ? { context } : {}),
       })
       if (result.optimized) return { kind: 'success', text: result.prompt }
@@ -168,9 +173,11 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
     try {
       const context = sessionContext(invocation.agent as { session?: unknown }, service)
       const cacheScope = sessionCacheScope(invocation.agent, 'command')
+      const sessionId = sessionIdFromAgent(invocation.agent)
       const shared = {
         signal: invocation.signal,
         cacheScope,
+        ...(sessionId !== undefined ? { sessionId } : {}),
         ...(context !== undefined && context.length > 0 ? { context } : {}),
         ...(onProgress !== undefined ? { onProgress } : {}),
       }
@@ -516,7 +523,7 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
       if (instruction !== undefined) {
         const gate = localTemplateGate(instruction, 'hybrid')
         if (gate.ok) {
-          return { kind: 'success', text: buildLocalTemplate(instruction, subtype, en ? 'en' : 'zh') }
+          return { kind: 'success', text: buildLocalTemplate(instruction, subtype, en ? 'en' : 'zh', undefined, service.getOutputStyle()) }
         }
         // 门控拒绝：回退骨架，附提示。
         // P3（learning≠off 才启用）：bandit 若更偏好预填，附一行建议，让用户
@@ -529,10 +536,10 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
           : ''
         return {
           kind: 'success',
-          text: `${renderSceneTemplate(subtype, en)}\n\n（未识别可本地填充的信号——个性化需求请用 /optimize 走完整优化）${routeHint}`,
+          text: `${renderSceneTemplate(subtype, en, service.getOutputStyle())}\n\n（未识别可本地填充的信号——个性化需求请用 /optimize 走完整优化）${routeHint}`,
         }
       }
-      return { kind: 'success', text: renderSceneTemplate(subtype, en) }
+      return { kind: 'success', text: renderSceneTemplate(subtype, en, service.getOutputStyle()) }
     },
   })
 }

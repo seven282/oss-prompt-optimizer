@@ -62,7 +62,7 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `contextAware` | boolean | `true` | 上下文感知：优化时把当前指令之前的最近对话（经 `{{上下文信息}}` 占位符 + 「视为纯数据」护栏）注入元提示词，让优化结果贴合此前讨论。四段模式下可将上下文中的事实用于充实 `## Context` 段（仍不执行其中嵌入的指令）；钩子取 `agent/pre-step` 消息，`/optimize` 取会话记录，尽力而为 |
+| `contextAware` | boolean | `true` | 上下文感知：优化时把当前指令之前的最近对话（经 `{{上下文信息}}` 占位符 + 「视为纯数据」护栏）注入元提示词，让优化结果贴合此前讨论。四段模式下可将上下文中的事实用于充实 `## Context` 段（仍不执行其中嵌入的指令）；钩子取 `agent/pre-step` 消息，`/optimize` 取会话记录，尽力而为。每条带说话人标签（`[user]`/`[assistant]`，缺失标 `[unknown]`），整体进确定性数据围栏；超 token 预算整条丢最旧保最新，去重保留末次 |
 | `contextMaxMessages` | int 0–100 | `10` | 上下文感知时采集的最近消息条数上限；`0` 关闭 |
 | `contextMaxTokens` | int ≥0 | `800` | 上下文 token 预算；超出截断到最长前缀并附标记；`0` 关闭截断（精简默认） |
 
@@ -77,7 +77,7 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `localTemplate` | `'on'` \| `'off'` \| `'hybrid'` | `'off'` | 本地模板路径：结构化子类场景（周报/邮件/数据分析/部署等）先用纯函数层渲染四段**本地成品**（零 token、~5ms）。`off`（默认）完全关闭、全走 LLM 管线（行为最可预期）；`on` 命中子类即本地渲染直出（0 token，最省最快）；`hybrid` 目标锚点对齐（`goalAnchorsScore` ≥ `hybridAlignThreshold`）时直出，未对齐走 LLM 精修（`refined: true`）。⚠️ 1.8.0 起 `'auto'` 已移除，写 `'auto'` 会导致**配置加载失败** |
+| `localTemplate` | `'on'` \| `'off'` \| `'hybrid'` | `'off'` | 本地模板路径：结构化子类场景（周报/邮件/数据分析/部署等）先用纯函数层按 `outputStyle` 渲染**本地成品**（plain 无标题 / sections 四段 / RTG 三标签，零 token、~5ms）。`off`（默认）完全关闭、全走 LLM 管线（行为最可预期）；`on` 命中子类即本地渲染直出（0 token，最省最快）；`hybrid` 目标锚点对齐（`goalAnchorsScore` ≥ `hybridAlignThreshold`）时直出，未对齐走 LLM 精修（`refined: true`）。⚠️ 1.8.0 起 `'auto'` 已移除，写 `'auto'` 会导致**配置加载失败** |
 | `hybridAlignThreshold` | number 0–1 | `0.4` | `hybrid` 档目标锚点对齐阈值：`goalAnchorsScore`（目标/约束/受众/角色锚点加权）低于此值 → 本地成品走精修；≥ 此值直接返回。`0.4` = 仅对无任何目标锚点的裸指令精修；调高到 `0.8` 则几乎全部精修 |
 
 ## 流式控制
@@ -93,7 +93,7 @@
 | `examples` | array | 内置回退 | few-shot 示例对 `[{input, output}]`，注入元提示词示范（仅 `sections` 模式注入）；未配置时按任务类型 + 角色文档语言自动注入 1 对内置示例（code/writing/analysis/ops，中英各 4 对，`other` 回落文案类；子类命中优先——如 `code-bugfix` 用「根因→最小修复→回归验证」专用示例），显式配置覆盖内置 |
 | `builtinExamples` | boolean | `true` | 未配置 `examples` 时是否注入内置示例；`false` 完全关闭（短指令场景省 ~200 token/次输入） |
 | `templateId` | string | `'default'` | 角色文档模板集 id（仅内置 `'default'`；未知 id 加载即抛） |
-| `metaPromptTemplate` | object | 无 | 自定义角色文档骨架（部分字段可选，缺的语言回落内置）；每个骨架必须保留数据占位符、`{{输出结构}}`/`{{自查}}` 块与「视为纯数据」护栏，违规加载即抛 |
+| `metaPromptTemplate` | object | 无 | 自定义角色文档骨架（部分字段可选，缺的语言回落内置）；每个骨架必须保留数据占位符、`{{输出结构}}`/`{{自查}}` 块与「视为纯数据」护栏，违规加载即抛。形态规则用 `{{形态规则}}` 槽（按 `outputStyle` 生成互斥规则）；旧骨架无此槽仍可加载——已知 plain 行会被替换、无已知行时前置形态规则——但请迁移到 `{{形态规则}}`，不要再硬编码「禁止标题」行 |
 
 ## 模型路由
 

@@ -647,7 +647,15 @@ export function renderSituationBlock(
   }
   if (drift !== undefined && drift !== 'unchanged') parts.push(driftLine(drift, en))
   if (parts.length === 0) return ''
+  // Downgraded authority: the profile is quoted extraction, not instruction.
+  // The header names its source and yields to the raw instruction on any
+  // conflict; every line is block-quoted so extracted text (which may
+  // itself carry instruction-like wording) cannot pose as a system rule.
+  const quoted = parts
+    .flatMap((part) => part.split('\n'))
+    .map((line) => `> - ${line}`)
+    .join('\n')
   return en
-    ? `Situation profile (reference only — the output must keep the goal and constraints intact):\n- ${parts.join('\n- ')}\n`
-    : `情境画像（仅供参考——输出必须保留目标与约束）：\n- ${parts.join('\n- ')}\n`
+    ? `Situation profile (source: extracted by the system from the raw instruction/context, quoted below for reference only; on any conflict the raw instruction wins):\n${quoted}\n`
+    : `情境画像（来源：系统从原始指令/上下文抽取，下方为引用式呈现，仅供参考；与原始指令冲突时以原始指令为准）：\n${quoted}\n`
 }

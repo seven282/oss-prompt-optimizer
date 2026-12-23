@@ -15,6 +15,7 @@
  */
 
 import type { MetaLanguage } from './meta.js'
+import { fenceData } from './fence.js'
 
 /** One weighted scoring dimension of the rubric. */
 export interface RubricDimension {
@@ -226,8 +227,9 @@ ${rubricBlock(dimensions, 'zh')}
 
 /**
  * The judge's user message: the pair being judged plus the scoring request.
- * The texts are fenced by labels only — no markdown structure is fabricated
- * around them, so the judge cannot mistake prompt content for its own format.
+ * Each text travels inside its own deterministic data fence (guardrail
+ * restated around it, length declared), so a text cannot forge the other
+ * text's label or fence and pose as the scoring request.
  */
 export function buildJudgeUser(
   instruction: string,
@@ -235,21 +237,9 @@ export function buildJudgeUser(
   lang: MetaLanguage = 'zh',
 ): string {
   if (lang === 'en') {
-    return `Raw instruction:
-${instruction}
-
-Optimized prompt:
-${candidate}
-
-Score the optimized prompt against the rubric and format from the system message.`
+    return `Raw instruction:\n${fenceData(instruction, true)}\n\nOptimized prompt:\n${fenceData(candidate, true)}\n\nScore the optimized prompt against the rubric and format from the system message.`
   }
-  return `原始指令：
-${instruction}
-
-优化后的提示词：
-${candidate}
-
-请按系统提示词中的维度与格式，对优化后的提示词打分。`
+  return `原始指令：\n${fenceData(instruction, false)}\n\n优化后的提示词：\n${fenceData(candidate, false)}\n\n请按系统提示词中的维度与格式，对优化后的提示词打分。`
 }
 
 /** Normalize an id-ish token for comparison (trim, lowercase). */
