@@ -102,8 +102,9 @@ export declare function applicableDimensions(dimensions: readonly RubricDimensio
 export declare function buildJudgeSystem(dimensions: readonly RubricDimension[], lang?: MetaLanguage): string;
 /**
  * The judge's user message: the pair being judged plus the scoring request.
- * The texts are fenced by labels only — no markdown structure is fabricated
- * around them, so the judge cannot mistake prompt content for its own format.
+ * Each text travels inside its own deterministic data fence (guardrail
+ * restated around it, length declared), so a text cannot forge the other
+ * text's label or fence and pose as the scoring request.
  */
 export declare function buildJudgeUser(instruction: string, candidate: string, lang?: MetaLanguage): string;
 /**

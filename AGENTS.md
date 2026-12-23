@@ -75,13 +75,13 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 |---|---|---|
 | `src/index.ts` | 入口：re-export 全部公共符号；`name`；`inject = ['llm']`（1.8.2 起从四项收敛，其余服务经 `ctx.inject()` 按功能作用域注册，见 `src/compat/scope.ts`） | 不要把服务加回 `inject` |
 | `src/config.ts` | schemastery schema + `Config` interface + `LIVE_CONFIG_KEYS` 白名单 | 未知配置键**加载即抛错**；不要给构造期一次性解析的字段标 `.volatile()` |
-| `src/templates.ts` | 角色文档骨架数据：`TemplateSet`（optimize/iterate × zh/en）、`DEFAULT_TEMPLATES`、`validateTemplateSet`；`META_PROMPT(_EN)` / `META_ITERATE(_EN)` 定义于此、经 `meta.ts` re-export 保持公共面不变 | 缺占位符、结构块或「视为纯数据」护栏的模板**加载报错** |
-| `src/meta.ts` | 渲染与检测：`buildOptimizePrompt` / `buildIteratePrompt`（中英共用占位符、单遍替换）、`detectLanguage`（非空白汉字占比 ≥30% → 中文文档）、`detectTaskType` + `resolveWritingTieBreak`（与 code 同分恒判 code）、`ROLE_LIBRARY` / `SUB_TOPIC_TEMPLATES` / `matchScene` | 改分类或模板先跑 `meta.test.ts` |
+| `src/templates.ts` | 角色文档骨架数据：`TemplateSet`（optimize/iterate × zh/en）、`DEFAULT_TEMPLATES`、`validateTemplateSet`；`META_PROMPT(_EN)` / `META_ITERATE(_EN)` 定义于此、经 `meta.ts` re-export 保持公共面不变 | 缺占位符、结构块或「视为纯数据」护栏的模板**加载报错**；`{{形态规则}}` 缺失不报错（旧模板兼容替换/前置） |
+| `src/meta.ts` | 渲染与检测：`buildOptimizePrompt` / `buildIteratePrompt`（中英共用占位符、全部槽位单遍替换、数据进 `fence.ts` 确定性围栏）、`detectLanguage`（非空白汉字占比 ≥30% → 中文文档）、`detectTaskType` + `resolveWritingTieBreak`（与 code 同分恒判 code）、`ROLE_LIBRARY` / `SUB_TOPIC_TEMPLATES` / `matchScene` | 改分类或模板先跑 `meta.test.ts` |
 | `src/validate.ts` | 纯函数校验：四段正则、RTG 标签校验（`RTG_LABELS` / `RTG_LABELS_EN`）、纯度门 `hasMetaContent`（只扫末尾 300 字符）、四段→三要素折叠、token 启发式 `estimateTokens` | 改段落/标签匹配先跑 `validate.test.ts` |
 | `src/prompt.ts` / `diagnose.ts` / `llm.ts` | 系统提示词构建参数收口 / 重试诊断文案与 selfRefine 指令（中英双语）/ 流式文本组装、finish 错误翻译 | 三者均无 harness 依赖，可独立单测 |
 | `src/situation.ts` | 情境画像（角色/任务/目标）、子类检测、目标对齐与漂移；会话级目标沿用为**内存 registry**（TTL 30 分钟） | 重启即清空是**有意设计**——勿引入文件/Redis 持久化 |
-| `src/local.ts` | 本地模板路径：`localTemplateGate` 门控 + `buildLocalTemplate` 纯函数渲染（零 token） | 供 `optimizer.ts` 与 `/template <场景> <指令>` 预填共用 |
-| `src/context.ts` / `cache.ts` / `errors.ts` | 上下文采集 / LRU+TTL 缓存 / 稳定错误码 | — |
+| `src/local.ts` | 本地模板路径：`localTemplateGate` 门控 + `buildLocalTemplate` 纯函数渲染（零 token，按 `outputStyle` 渲染四要素） | 供 `optimizer.ts` 与 `/template <场景> <指令>` 预填共用 |
+| `src/context.ts` / `cache.ts` / `errors.ts` / `fence.ts` | 上下文采集（说话人标签、丢最旧保最新）/ LRU+TTL 缓存 / 稳定错误码 / 确定性数据围栏 | — |
 | `src/events.ts` | 生命周期事件名 + 载荷里的模型身份：`GenAiSignal`（OTel 规范属性名）与 `ModelRoute`（可移植路由，`reasoningEffort` 走字符串） | **不让宿主类型渗进发布的 `.d.ts`** |
 | `src/judge.ts` | 加权 rubric 判官：`DEFAULT_RUBRIC`、`buildJudgeSystem`/`buildJudgeUser`、`parseJudgeReport`（先理由后分数、整数分、不完整即不采信）、`aggregateJudge` | `resolveRubric` 遇未知维度 id **加载即抛错** |
 | `src/eval.ts` | 评测 harness：`GOLDEN_SET`（14 例 / 8 core）、`checkDeterministic`、`buildRun`/`compareToBaseline`/`formatEvalRun`、`mineSessionInstructions` | **只存长度与分数，指令原文永不入库** |

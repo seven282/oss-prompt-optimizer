@@ -66,7 +66,8 @@ export declare function localTemplateGate(input: string, mode: LocalTemplateMode
  */
 export declare function buildRefinePrompt(localPrompt: string, input: string, en: boolean, profile?: SituationProfile, diagnosis?: string, outputStyle?: 'sections' | 'plain' | 'role-task-goal'): string;
 /**
- * Render a plain-text prompt entirely from local signals (zero LLM calls).
+ * Render a prompt entirely from local signals (zero LLM calls), in the
+ * requested `outputStyle` (default plain).
  * Only call when `localTemplateGate` returned `ok`.
  *
  * Uses `FILL_RULES` (complete four-element production data) directly —
@@ -78,4 +79,4 @@ export declare function buildRefinePrompt(localPrompt: string, input: string, en
  * Explicit signals from the instruction (role / goal / audience) always win
  * over the static FILL_RULES defaults.
  */
-export declare function buildLocalTemplate(input: string, subtype: string, metaLanguage?: MetaLanguage, context?: string): string;
+export declare function buildLocalTemplate(input: string, subtype: string, metaLanguage?: MetaLanguage, context?: string, outputStyle?: 'sections' | 'plain' | 'role-task-goal'): string;

@@ -111,7 +111,7 @@ describe('registerPromptOptimizeTool', () => {
       { instruction: '写周报' },
       { signal, agent: { session: { id: 'sess-9' } } },
     )
-    expect(service.optimize).toHaveBeenCalledWith('写周报', { signal, cacheScope: 'session:sess-9' })
+    expect(service.optimize).toHaveBeenCalledWith('写周报', { signal, cacheScope: 'session:sess-9', sessionId: 'sess-9' })
   })
 
   it('renders the prompt on success and an explicit fallback label on failure', () => {

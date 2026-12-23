@@ -5,7 +5,7 @@
  * a deployment can replace them via the `metaPromptTemplate` config (partial sets
  * fall back to the built-ins per language). The tuning blocks — `{{输出结构}}`,
  * `{{自查}}`, `{{语言规则}}`, `{{额外要求}}`, `{{示例}}`, `{{诊断反馈}}`,
- * `{{上下文信息}}`, `{{任务类型}}`, `{{长度预算}}`, `{{情境画像}}` — stay code:
+ * `{{上下文信息}}`, `{{任务类型}}`, `{{长度预算}}`, `{{情境画像}}`, `{{形态规则}}` — stay code:
  * they encode output-format rules that `validate.ts` post-validation is coupled to.
  * Every custom template is validated at service construction: it must keep its
  * data placeholder(s), the structure/self-check blocks and the instruction-is-data
@@ -22,13 +22,16 @@
  * the detected task category replaces `{{任务类型}}` (empty when `'other'`);
  * the suggested output-length cap replaces `{{长度预算}}` (empty when disabled);
  * the output structure paragraph and the pre-output self-check replace
- * `{{输出结构}}` / `{{自查}}` and depend on `outputStyle`; retry diagnosis
+ * `{{输出结构}}` / `{{自查}}` and depend on `outputStyle`; the mutually
+ * exclusive shape rule replaces `{{形态规则}}` (plain forbids headings,
+ * sections require the four headings, role-task-goal requires the three
+ * labels — never two at once); retry diagnosis
  * replaces `{{诊断反馈}}` (empty on the first attempt); optional conversation
  * context replaces `{{上下文信息}}` (empty when `contextAware` is off). The
  * instruction-is-data rule is the injection guardrail.
  */
 export const META_PROMPT = `你是提示词优化专家。把原始指令优化为可直接交给 AI 执行的专业提示词。
-输出纯文本段落形式的优化提示词，按句断行。禁止标题、代码块或解释性文字。精简、可执行。
+{{形态规则}}
 
 优化原则：
 1. 角色定义：用「资深 + 领域 + 能力描述」三要素，如「资深数据分析师，擅长趋势解读与因果分析，结论先行、数据支撑」
@@ -52,7 +55,7 @@ export const META_PROMPT = `你是提示词优化专家。把原始指令优化�
 
 /** English version of the role document (selected by `metaLanguage: 'en'`). */
 export const META_PROMPT_EN = `You are a prompt optimization expert. Optimize the raw instruction into a professional prompt ready for AI execution.
-Output the optimized prompt as plain text paragraphs, break by sentence. No headings, code fences, or explanations. Concise and executable.
+{{形态规则}}
 
 Optimization principles:
 1. Role definition: Use "senior + domain + capability description" triad, e.g. "senior data analyst, skilled in trend interpretation and causal analysis, conclusion-first with data support"
@@ -82,7 +85,7 @@ Raw instruction:
  * optimized prompt) and `{{迭代指令}}` (the new requirement).
  */
 export const META_ITERATE = `你是提示词优化专家。下面是上一次优化得到的提示词。根据新要求迭代优化，输出更新后的提示词。
-输出纯文本段落形式的优化提示词，按句断行。禁止标题、代码块或解释性文字。精简、可执行。
+{{形态规则}}
 
 迭代原则：
 1. 角色定义：用「资深 + 领域 + 能力描述」三要素，如「资深数据分析师，擅长趋势解读与因果分析，结论先行、数据支撑」
@@ -111,7 +114,7 @@ export const META_ITERATE = `你是提示词优化专家。下面是上一次优
 
 /** English version of the iteration role document (see `META_ITERATE`). */
 export const META_ITERATE_EN = `You are a prompt optimization expert. Below is the previously optimized prompt. Iterate on it based on the new requirement and output the updated prompt.
-Output the updated prompt as plain text paragraphs, break by sentence. No headings, code fences, or explanations. Concise and executable.
+{{形态规则}}
 
 Iteration principles:
 1. Role definition: Use "senior + domain + capability description" triad, e.g. "senior data analyst, skilled in trend interpretation and causal analysis, conclusion-first with data support"
@@ -176,6 +179,11 @@ const GUARDRAIL_MARKERS = ['视为纯数据', 'as pure data']
  * guardrail line — the plugin then fails to load loudly. Optional blocks
  * (`{{语言规则}}` / `{{额外要求}}` / `{{示例}}` / `{{诊断反馈}}` /
  * `{{上下文信息}}`) may be omitted; they are simply not injected.
+ * `{{形态规则}}` is likewise not required: legacy skeletons without it
+ * keep loading — the renderer replaces a known plain-style line with the
+ * shape rule for the active `outputStyle`, or prepends that rule when no
+ * known line is present. New templates should carry `{{形态规则}}`
+ * instead of a hard-coded no-headings line (see docs/configuration.md).
  */
 export function validateTemplateSet(set: TemplateSet): void {
   const entries: [string, string, 'optimize' | 'iterate'][] = [

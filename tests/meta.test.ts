@@ -29,7 +29,11 @@ describe('META_PROMPT', () => {
   })
 
   it('forbids wrapping the output in code fences', () => {
-    expect(META_PROMPT).toContain('禁止标题、代码块或解释性文字')
+    // The shape rule is style-dependent ({{形态规则}}): plain forbids
+    // headings, sections require them — never both in one render.
+    expect(META_PROMPT).toContain('{{形态规则}}')
+    expect(buildOptimizePrompt(INPUT, 'auto', undefined, undefined, 'plain')).toContain('禁止标题、代码块或解释性文字')
+    expect(buildOptimizePrompt(INPUT, 'auto', undefined, undefined, 'sections')).not.toContain('禁止标题')
   })
 
   it('demands a self-check of the output', () => {
@@ -247,7 +251,9 @@ describe('META_PROMPT_EN (English role document)', () => {
   })
 
   it('forbids wrapping the output in code fences', () => {
-    expect(META_PROMPT_EN).toContain('No headings')
+    expect(META_PROMPT_EN).toContain('{{形态规则}}')
+    expect(buildOptimizePrompt(INPUT, 'auto', undefined, undefined, 'plain', 'en')).toContain('No headings')
+    expect(buildOptimizePrompt(INPUT, 'auto', undefined, undefined, 'sections', 'en')).not.toContain('No headings')
   })
 
   it('uses the same placeholders as the Chinese template', () => {

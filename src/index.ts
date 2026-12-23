@@ -45,7 +45,8 @@ export { AUTO_OPTIMIZE_NOTE, isTriggered, messageText, optimizedMessage, registe
 // preflight 能在真实环境里断言"哪些功能处于降级"。
 export { describeDegradations, formatCompatReport, probeCapabilities } from './compat/index.js'
 export type { Capabilities, Degradation } from './compat/index.js'
-export { buildContextBlock, contextMessageText, gatherConversationContext } from './context.js'
+export { buildContextBlock, contextMessageRole, contextMessageText, gatherConversationContext, sessionCacheScope, sessionIdFromAgent } from './context.js'
+export { dataFenceMarker, fenceData } from './fence.js'
 export type { ContextMessage, GatherContextOptions } from './context.js'
 export { buildSituationProfile, detectMeasurable, detectTaskSubtype, goalAlignment, goalDrift, mergeGoals, renderSituationBlock, subtypeLabel } from './situation.js'
 export type { GoalDrift, GoalProfile, RoleProfile, SituationProfile, SituationProfileLevel, TaskProfile, TaskSubtype } from './situation.js'

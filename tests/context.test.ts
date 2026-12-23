@@ -39,7 +39,7 @@ describe('gatherConversationContext', () => {
 
   it('takes only the last maxMessages messages', () => {
     const messages = ['一', '二', '三', '四'].map((t) => textMessage({ type: 'text', text: t }))
-    expect(gatherConversationContext(messages, { maxMessages: 2, maxTokens: 0 })).toBe('三\n四')
+    expect(gatherConversationContext(messages, { maxMessages: 2, maxTokens: 0 })).toBe('[unknown] 三\n[unknown] 四')
   })
 
   it('joins non-empty trimmed texts with newlines', () => {
@@ -48,24 +48,25 @@ describe('gatherConversationContext', () => {
       textMessage({ type: 'text', text: '   ' }), // blank text is dropped
       textMessage({ type: 'text', text: '第二轮' }),
     ]
-    expect(gatherConversationContext(messages, { maxMessages: 6, maxTokens: 0 })).toBe('第一轮\n第二轮')
+    expect(gatherConversationContext(messages, { maxMessages: 6, maxTokens: 0 })).toBe('[unknown] 第一轮\n[unknown] 第二轮')
   })
 
-  it('drops exact duplicate lines while preserving first-occurrence order', () => {
+  it('drops exact duplicate lines keeping the last occurrence', () => {
     const messages = ['第一轮', '第二轮', '第一轮', '第三轮'].map((t) => textMessage({ type: 'text', text: t }))
-    expect(gatherConversationContext(messages, { maxMessages: 6, maxTokens: 0 })).toBe('第一轮\n第二轮\n第三轮')
+    expect(gatherConversationContext(messages, { maxMessages: 6, maxTokens: 0 })).toBe('[unknown] 第二轮\n[unknown] 第一轮\n[unknown] 第三轮')
   })
 
-  it('truncates the joined text to the token budget with a marker', () => {
+  it('drops whole oldest messages over the token budget, keeping the newest', () => {
     const messages = ['一二三四五六七八', '九十甲乙丙丁'].map((t) => textMessage({ type: 'text', text: t }))
     const context = gatherConversationContext(messages, { maxMessages: 6, maxTokens: 6, estimate })
     expect(context).toContain('对话上下文已截断')
-    expect(context.startsWith('一二三四五六七八\n九')).toBe(true)
+    expect(context).not.toContain('一二三四')
+    expect(context).toContain('九十')
   })
 
   it('honours a custom estimator and skips truncation when within budget', () => {
     const messages = ['短'].map((t) => textMessage({ type: 'text', text: t }))
-    expect(gatherConversationContext(messages, { maxMessages: 6, maxTokens: 10, estimate })).toBe('短')
+    expect(gatherConversationContext(messages, { maxMessages: 6, maxTokens: 10, estimate })).toBe('[unknown] 短')
   })
 })
 

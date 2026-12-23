@@ -2157,9 +2157,10 @@ describe('localTemplate hybrid mode (1.6.1)', () => {
     expect(result.optimized).toBe(true)
     expect(result.local).toBe(true)
     expect(result.refined).toBe(true)
-    // Plain text output — no section headers.
-    expect(result.prompt).not.toContain('## Role')
-    expect(result.prompt).not.toContain('## Format')
+    // Fallback seed is rendered in the configured style (sections here),
+    // so it passes the same validation the refined output would face.
+    expect(result.prompt).toContain('## Role')
+    expect(result.prompt).toContain('## Format')
   })
 
   it('falls back to the full LLM pipeline when the gate rejects', async () => {

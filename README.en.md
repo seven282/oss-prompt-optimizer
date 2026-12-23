@@ -129,13 +129,16 @@ takes effect. Then pick any entry point:
 
 **Perception and learning**
 
-- **Context awareness** — the recent conversation before the instruction is injected into the
-  meta-prompt with a "pure data / background reference" guardrail; `contextAware: false` disables
-  it.
+- **Context awareness** — the recent conversation before the instruction (with speaker labels) is
+  injected into the meta-prompt with a "pure data / background reference" guardrail;
+  `contextAware: false` disables it.
+- **Data fencing** — drafts, iteration instructions, context and judge texts are separated from
+  system instructions by a deterministic fence; `$&` and slot literals survive verbatim and cannot
+  forge a guardrail segment.
 - **Situation awareness** — the raw instruction plus conversation context becomes **role / task /
   goal** profiles injected into the meta-prompt; a dropped goal or constraint triggers an in-budget
-  retry. Passing `sessionId` enables **per-session goal carry-over** (30-minute TTL), and
-  `situationProfileLevel` controls the injection budget.
+  retry. The hook/command/tool pass the real session id for **per-session goal carry-over**
+  (30-minute TTL, empty goals do not renew it), and `situationProfileLevel` controls the budget.
 - **Self-iteration system** — three layers, zero tokens: session learning → smart defaults → user
   overrides, in increasing priority. It starts applying after 10 optimizations. Data persists to
   `~/.dsh/oss-prompt-optimizer/state.json` (`$DSH_HOME` and `stateFile` override the path).

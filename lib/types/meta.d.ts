@@ -72,7 +72,7 @@ export declare const SUB_TOPIC_TEMPLATES: Record<TaskSubtype, {
  * quoted as reference, then a fillable Role/Task/Context/Format skeleton.
  * D-4 修复：占位符与主模板（templates.ts）一致——中英共用中文占位符。
  */
-export declare function renderSceneTemplate(subtype: TaskSubtype, en: boolean): string;
+export declare function renderSceneTemplate(subtype: TaskSubtype, en: boolean, outputStyle?: 'sections' | 'plain' | 'role-task-goal'): string;
 /**
  * Match a `/template` query against subcategory keys and their zh/en labels.
  * Returns the best-matching subcategory or `undefined`.
