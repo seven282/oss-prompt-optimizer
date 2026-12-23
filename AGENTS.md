@@ -13,39 +13,52 @@ DeepSeek Harness 插件 `oss-prompt-optimizer`：把原始指令优化为专业�
 pnpm install --store-dir .pnpm-store --cache-dir .pnpm-cache   # 沙箱内安装（publish 前勿用 --frozen-lockfile 装本地）
 pnpm run typecheck    # tsc --noEmit（src/tests）+ tsc -p tsconfig.client.json（客户端 client/*.js）
 pnpm test             # vitest run（mock llm，无需真实密钥；文件数与用例数见下方"单测单文件"一条）
-pnpm test:coverage    # vitest run --coverage：真门禁，statements/branches/functions/lines 四条都 ≥95% 才通过
+pnpm test:coverage    # 真门禁：src 四维 ≥95% + 每文件下限；client/client.js 单设 ratchet 下限（口径见 scripts/check-coverage.mjs）
 pnpm run build        # tsc -p tsconfig.build.json + node scripts/copy-client.mjs（client.js → lib/client.js）
-pnpm preflight        # 门禁 P1–P10；加 --browser-e2e 追加 P11（真浏览器，须在沙箱外跑）
+pnpm preflight        # 门禁 P1–P12；P11 需 --browser-e2e 追加（真浏览器，须在沙箱外跑），P12 文档提示级
 pnpm eval:grader      # 单独跑 P10：构建产物上的判官 + 金标集 + 择优/反馈反向控制自检（88 项）
 pnpm e3               # 一次性 Profile 验收：安装 → 启动 → 卸载（须在沙箱外跑）
 pnpm e4               # 设置面真浏览器验收：换证 → 字段渲染 → 写盘（须在沙箱外跑）
-pnpm check:docs       # 文档门禁：每个语言对的标题层级与互链、相对链接、脚本名、术语、行宽（提示级）
+pnpm check:docs       # 文档门禁 P12：语言对标题/互链、链接、脚本名、术语、行宽、单一事实源（提示级；--strict 时阻断，CI 用）
+pnpm check:format     # 零依赖格式检查：尾随空白 / 末尾换行 / tab 缩进（不是 linter，见下）
 ```
-
-- CI（`.github/workflows/ci.yml`）：`permissions: contents: read` + `concurrency` 取消旧 run；
-  主 job（ubuntu，timeout 15min）= `pnpm install --frozen-lockfile` → `pnpm typecheck`
 
 - 单测单文件：`pnpm exec vitest run tests/meta.test.ts`。**测试文件全清单与逐文件用例数不在此处硬编码**
   （会过期）——权威来源是 `docs/vault/50-Testing/测试覆盖清单.md`，由 `node scripts/check-testcounts.mjs`
   双向校验（漏列/多列都报错）。改测试后必须同步该表。
-- CI（`.github/workflows/ci.yml`）：`permissions: contents: read` + `concurrency` 取消旧 run。
-  主 job（ubuntu，15min）= install → typecheck → **test:coverage（覆盖率门禁，四维 ≥95%）** → build → preflight（offline）；
-  `windows-test` job 只跑 typecheck + test（覆盖率门禁只在 Linux 上跑一次：阈值是全局数字，两个平台重复测量只会制造抖动；历史上两次真机事故都是 Windows 特有）；
-  `audit` job **advisory**（`continue-on-error`，不阻断）。node 22 / pnpm 12（`packageManager` 已钉）。
+- CI（`.github/workflows/ci.yml`）：`permissions: contents: read` + `concurrency`（PR 取消旧 run，
+  **main 永不取消**——compat 证据不能被取消掉）；全部 action pin 完整 SHA（node24 运行时版本），
+  checkout 一律 `persist-credentials: false`。
+  主 job `build-test`（ubuntu，15min，Node 矩阵 22/24）= install → typecheck → 测试 → build → preflight（offline）；
+  覆盖率门禁（src 四维 ≥95% + 每文件下限 + client ratchet）与 `check:docs --strict` / `check:format`
+  只在 Node 22 档跑（阈值是单一口径数字，两档重复测量只会制造抖动），未覆盖清单进 job summary；
+  Node 24 档跑 typecheck + test + build + preflight，守 `engines.node >=22` 之上的新运行时。
+  `compat-matrix`：PR 只跑最新一档（`0.3.0-rc.4`，Node 24），main/dispatch 跑 `dshReleases` 全部五档
+  （每档 Node 按宿主 engines：前两档 22、其余 24），矩阵与 `package.json` 的单一事实源由
+  `tests/ci-compat-contract.test.ts` 守着；E3 证据缺失即红（`if-no-files-found: error`），
+  每档另存实际解析的宿主依赖树（`npm ls --json` artifact）。
+  `windows-test` job 跑 typecheck + test + build + `lib/` 漂移检查（`git diff --exit-code -- lib`；
+  `.gitattributes` 已把全树钉为 `eol=lf`，Windows 检出不产生 CRLF 假漂移。覆盖率门禁只在 Linux Node 22 档跑一次，理由同上；历史上两次真机事故都是 Windows 特有）；
+  每周 schedule 只跑 `shuffle-test`（`vitest --sequence.shuffle` 抓顺序依赖），其余 job 在 schedule 时跳过——
+  compat 五档真机启动不该为顺序检查陪跑。
+  `audit` job 对**发现漏洞** advisory（warning 注解），对**基础设施失败**（pnpm 缺失/网络/输出不可解析）阻断。
+  pnpm 12（`packageManager` 已钉）；`@types/node` 对齐最低运行时 `^22`，不随宿主升 24/26。Dependabot：宿主包（`@deepseek-ai/dsh-*` /
+  `cordis` / `schemastery`）不进 minor-and-patch 组，单设 `host-migration` 组。
 - **项目没有 linter**：devDeps 无 biome/eslint，`scripts` 无 lint。编辑器里的 biome `organizeImports`
   提示是**已知且接受**的既有噪音——不要"顺手修复"，也不要引入 lint 工具。客户端 `client/*.js`
   的静态检查由 `tsconfig.client.json`（`checkJs`，非 strict）承担，不要因此引入 linter。
+  `pnpm check:format` 是零依赖的机械检查（尾随空白/末尾换行/tab 缩进），不是 linter，不要往里加风格规则。
 
 ## 验收脚本与门禁
 
 | 脚本 / 门禁 | npm | 步骤号 | 证明什么 | 前置 |
 |---|---|---|---|---|
-| `scripts/preflight.mjs` | `pnpm preflight` | P1–P10 | 依赖面 / inject 解析 / 产物一致 / 构建测试 / 兼容报告 / 启动独立性 / 客户端契约 / 产物新鲜度 / 双端兼容 / 判官标定 | 无（`--offline` 跳过联网步骤） |
+| `scripts/preflight.mjs` | `pnpm preflight` | P1–P12 | 依赖面 / inject 解析 / 产物一致 / 构建测试 / 兼容报告 / 启动独立性 / 客户端契约 / 产物新鲜度 / 双端兼容 / 判官标定 | 无（`--offline` 跳过联网步骤） |
 | `scripts/e3-acceptance.mjs` | `pnpm e3` | E3.x | 一次性 Profile：装指定产物 → `dsh web` 校验 HTTP 200 与插件客户端模块 → 卸载 → 清理（3 条反向控制） | 真实 dsh 版本 + 沙箱外 |
 | `scripts/e4-settings-browser.mjs` | `pnpm e4` | E4.x | **设置面在真浏览器里**：token→cookie 换证 → bundle 200 → `LIVE_CONFIG_KEYS` 八字段渲染 → 改字段写进 `cordis.patch.yml` 并回读（RC1/RC2） | 真浏览器 + 沙箱外 |
 | — | `pnpm preflight --browser-e2e` | P11 | 跑 e4 并**读其 `--json` 证据**判定（不读 stdout） | 同上 |
 
-P1–P11 各自证明什么、每步的反向控制，见 `docs/compatibility.md` 第六节。
+P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md` 第六节（P12 为文档一致性，preflight 内提示级、CI 以 `--strict` 阻断）。
 
 **e3 / e4 / P11 都不进 CI**，都支持 `--json <path>` 出机器可读证据，都须在沙箱外跑
 （`dsh web` 会调 `reg.exe`，沙箱拦下后宿主零输出挂住）。三个已踩过的坑写进了脚本注释：
@@ -89,8 +102,8 @@ P1–P11 各自证明什么、每步的反向控制，见 `docs/compatibility.md
   `/optimize` 等命令，服务端返回机器可读 token（如 `AUTO_OPTIMIZE:ON/OFF`）供客户端映射。**不要引入新的客户端直连通道。**
 - **输出形态默认 `plain`**：无标题纯文本、最省 token，`examples` 不注入。`sections` 四段保留为优化时的内部参考框架；
   `examples` 对 sections 直接注入、对 RTG 折叠为三要素后注入；`skipIfAlreadyOptimized` 同时识别四段与 RTG 形态（含中文标题变体）。
-- **角色文档语言**：`metaPromptLanguage` 默认 `'auto'`（按指令语言自动检测）；运行时 `/optimize --language` 会话级覆盖，
-  重启回落。检测结果单次调用内贯穿，与 `outputLanguage` 独立。
+- **角色文档语言**：`metaPromptLanguage` 默认 `'auto'`（按指令语言自动检测）；运行时 `/optimize --language`
+  是**全局覆盖**（影响所有会话，`--auto` / `--set-*` 同），重启回落。检测结果单次调用内贯穿，与 `outputLanguage` 独立。
 - **择优与本地模板路径互斥**：`localTemplate: on|hybrid` 在 LLM 管线之前就 return，因此不产生候选。要吃到择优收益
   必须让指令走完整管线（即默认的 `off`）。`evalJudge` 与 `selectJudge` 是两颗独立开关，改一个不要顺手改另一个。
 - 所有注册（工具 / systemPrompt 段落 / 钩子 / 命令 / 设置项）均为 effect 作用域，卸载自动清理。
@@ -136,7 +149,7 @@ P1–P11 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 | 择优 | best-of-N selection | 同一条指令生成多个候选并保留最好的一个 |
 | 候选 | candidate | 择优过程中生成的一个结果 |
 | **门控** | candidate gate | 结构校验 + 注入金丝雀检查，决定**候选资格** |
-| **门禁** | preflight gate | 发版前必跑的检查步骤 P1–P11 |
+| **门禁** | preflight gate | 发版前必跑的检查步骤 P1–P12 |
 | 判官 | judge | 给候选/用例打分的 LLM 角色 |
 | 金标集 | golden set | 内置评测用例集（14 例，8 例 core） |
 | 元提示词 / 角色文档 | meta-prompt / role document | 驱动优化的系统提示词 |

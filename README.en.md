@@ -35,8 +35,19 @@ The npm package and repository are named `oss-prompt-optimizer`; inside the harn
 ## Quick start
 
 ```sh
+# web profile
 dsh plugin --profile web add oss-prompt-optimizer
+# pinned install (replace with the version you want)
+dsh plugin --profile web add oss-prompt-optimizer@1.13.4
+# uninstall
+dsh plugin --profile web remove oss-prompt-optimizer
 ```
+
+On the **desktop app**, install from the **Plugins page** by searching for
+`oss-prompt-optimizer` (the desktop profile name is not published — do not guess one by
+renaming the web command); uninstall from the same page. Settings live under Settings
+(bottom left) → Prompt Optimizer in the sidebar; since dsh 0.3 the plugin's entry on the
+**Plugins page** also leads to its settings.
 
 Restart the harness (`dsh web`) after installing or removing the plugin so the bundle layer
 takes effect. Then pick any entry point:
@@ -168,10 +179,14 @@ Flags for `/optimize`:
 | `--feedback` | Host feedback counts and the temperature bias |
 | `--insights` | This session's learning insights (task-type distribution, preferred configs, success rate) |
 
-`--language`, `--auto` and `--set-*` are **session-scoped overrides that fall back on restart**.
+`--language`, `--auto` and `--set-*` are **global overrides**: they apply to every session
+(not just the current one) and fall back to the configured values on restart.
 
 `/optimize-eval` subcommands: `run [label] [--all] [--mine]` (8 core cases by default),
-`baseline [label]`, `show`, `list`, `rubric`, `cases`.
+`baseline [label]`, `show`, `list`, `rubric`, `cases`. `--mine` only takes effect when
+`evalMineSessions: true` is set in config (once enabled, runs mine even without the flag);
+mining searches **every session on this machine** and sends the matched instruction
+snippets **to the model** as eval cases, in memory only — never written to disk.
 Typical use: `run` plus `baseline` before touching a template or the pipeline, then `run` again
 afterwards and let the trailing `DELTA` show the change really was an improvement.
 
@@ -213,8 +228,8 @@ This plugin runs in the **same Node process** as dsh, which imposes one hard con
 
 > **No internal defect in this plugin may prevent `dsh web` from starting.**
 
-dsh's domain packages are still at `0.1.x-rc`, so exports get moved and renamed. That yields three
-rules:
+dsh's domain packages are still at `0.2.x` / `0.3.x` release candidates, so exports get moved and
+renamed. That yields three rules:
 
 - **R1** — `src/**` may only statically import `@deepseek-ai/cordis` and packages this plugin
   installs via its own `dependencies`; every other host package goes through `src/compat/loader.ts`,
@@ -244,7 +259,7 @@ Declared per release in the manifest (`engines` + `dsh.compatibility`):
 
 | Item | Value |
 |---|---|
-| Node.js | `>=22` |
+| Node.js | `>=22` (the plugin's own floor; the host requires more: dsh 0.2.2+ needs Node `>=24.9.0`, 0.3 needs `^24.22.3 \|\| >=26.13.1`) |
 | DSH range | `^0.2.0-rc.2 \|\| ^0.2.1-rc.3 \|\| ^0.2.2-rc.1 \|\| ^0.3.0-rc.4` |
 | Verified releases | `0.2.0-rc.2`, `0.2.1-rc.3`, `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.4` (desktop runtime is also proven by P9) |
 
@@ -255,11 +270,14 @@ comparator carries the *same* `[major.minor.patch]` plus a prerelease.
 ## Development
 
 ```sh
-pnpm install --store-dir .pnpm-store --cache-dir .pnpm-cache   # sandboxed install
-pnpm run typecheck    # tsc --noEmit
+pnpm install --frozen-lockfile   # install from the lockfile (sandbox: add --store-dir .pnpm-store --cache-dir .pnpm-cache)
+pnpm run typecheck    # tsc --noEmit (src/tests) + client check for client/*.js (tsconfig.client.json)
 pnpm test             # vitest (mocked llm, no real credentials needed)
-pnpm run build        # tsc -p tsconfig.build.json → lib/
-pnpm preflight        # gate P1–P10; add --browser-e2e for P11 (real browser, outside the sandbox)
+pnpm test:coverage    # coverage gate: src >=95% on all four dimensions + per-file floors; client has its own ratchet floor
+pnpm run build        # tsc -p tsconfig.build.json + copy-client (client.js -> lib/client.js)
+pnpm check:docs --strict   # docs gate (blocking in CI; advisory as preflight P12)
+pnpm check:format     # zero-dependency format check (trailing whitespace / final newline / tab indent)
+pnpm preflight        # gates P1-P12; P11 needs --browser-e2e (real browser, outside the sandbox)
 pnpm e3               # disposable-profile acceptance: install → start → uninstall (outside the sandbox)
 pnpm e4               # settings surface in a real browser: handshake → fields → write-through (outside the sandbox)
 ```

@@ -14,6 +14,15 @@ export declare function isTriggered(text: string, prefix: string): boolean;
 /** Short note prefixed to the replacement so the model knows the text was optimized. */
 export declare const AUTO_OPTIMIZE_NOTE = "\uFF08\u539F\u59CB\u6307\u4EE4\u5DF2\u7531 prompt-optimizer \u81EA\u52A8\u4F18\u5316\u4E3A\u4EE5\u4E0B\u63D0\u793A\u8BCD\uFF0C\u8BF7\u6309\u6B64\u6267\u884C\uFF09";
 /**
+ * Whether a message is this plugin's own replacement, in any of the shapes a
+ * host may hand back: the current source kind, the legacy plugin attribution,
+ * or — when the source was stripped in transit — the note the replacement
+ * text starts with. The hook never re-optimizes its own output: in all-mode
+ * the replacement is itself a non-empty user text, so without this guard a
+ * host that re-enters `agent/pre-step` with the replaced messages would loop.
+ */
+export declare function isPromptOptimizerMessage(message: UserMessage, text: string): boolean;
+/**
  * Build the replacement user message carrying the optimized prompt. When
  * `includeOriginal` is true, the original instruction text is kept alongside
  * the optimized prompt so the model can compare wording.
@@ -27,7 +36,11 @@ export declare function optimizedMessage(optimized: string, includeOriginal?: bo
 /**
  * Register the auto-optimize hook: an `agent/pre-step` waterfall listener that
  * replaces the first eligible user message with the optimized prompt before it
- * enters the model step. No-op when `config.autoOptimize` is false.
+ * enters the model step. The listener is registered even when
+ * `config.autoOptimize` starts false and re-reads the switch on every use:
+ * the field is volatile (settings-panel edits mutate the snapshot in place),
+ * so gating registration on the initial value would make turning it on in
+ * the panel a save that never takes effect until restart.
  *
  * A message is eligible when it carries the trigger prefix, or — with
  * `config.autoOptimizeAll` — when it has any non-empty text. The prefix is

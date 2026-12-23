@@ -12,9 +12,10 @@ This plugin and dsh run inside the **same Node process**, therefore:
 
 > **No internal defect in the plugin may prevent `dsh web` from starting.**
 
-dsh's domain packages (`dsh-llm`, `dsh-tools`, `dsh-timeout`…) are still at the `0.1.x-rc` stage, so
-their exports get moved and renamed. If the plugin statically `import`s them at the top level and
-resolution fails, **an ESM failure cannot be caught** and the whole server fails to start.
+dsh's domain packages (`dsh-llm`, `dsh-tools`, `dsh-timeout`…) are still at `0.2.x` / `0.3.x`
+release candidates, so their exports get moved and renamed. If the plugin statically
+`import`s them at the top level and resolution fails, **an ESM failure cannot be caught**
+and the whole server fails to start.
 
 That one constraint derives the three rules below. Each is the product of a "the machine was
 completely dead" incident, and each has happened once.
@@ -132,6 +133,12 @@ what DSH STORE treats as installable evidence.
 | No longer declared | `< 0.2.0-rc.2` | No `configForms`; the settings surface can only be read-only |
 
 To add or retire a release the bar is: **E3 really installs and boots it**.
+
+Host Node requirements move per release (`npm view @deepseek-ai/dsh@<version> engines`):
+`0.2.0-rc.2` / `0.2.1-rc.3` declare none, `0.2.2-*` declares `>=24.9.0`, and `0.3.0-rc.4`
+declares `^24.22.3 || >=26.13.1`. CI `compat-matrix` gives each leg that Node (22 for the
+first two, 24 for the rest); the plugin's own `engines.node >=22` is the store-contract
+floor and does not rise with the host — raising it would lock out claimed older hosts.
 A green typecheck is not evidence.
 
 ## 6. How to verify after upgrading dsh

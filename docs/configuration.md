@@ -14,7 +14,7 @@
 | `maxCalls` | int 1–20 | `4` | 单次优化的模型调用总预算（首次+扩容+重试合计）；超出降级返回原文并报 `TOO_MANY_CALLS` |
 | `outputLanguage` | string | `'auto'` | 输出语言；`'auto'` 跟随指令语言，其他值（如 `'英文'`）固定输出语言 |
 | `outputStyle` | `'plain'` \| `'role-task-goal'` \| `'sections'` | `'plain'` | 输出风格：无标题连贯正文（默认，更省 token）、三要素标签（`角色：/任务：/目标：` 或 `Role:/Task:/Goal:`，便于下游自动解析为角色/任务/目标；目标行合并背景约束与产出规格）、或四段标题（`## Role`/`## Task`/`## Context`/`## Format`，也是优化时的内部参考框架） |
-| `metaPromptLanguage` | `'auto'` \| `'中文'` \| `'英文'` | `'auto'` | 优化器角色文档（元提示词）的语言；`'auto'` 按指令语言自动检测（汉字占比 ≥30% 用中文文档，否则英文），`'中文'`/`'英文'` 固定。输出语言仍由 `outputLanguage` 独立控制。运行时可用 `/optimizer-language auto\|中文\|英文` 固定或恢复自动 |
+| `metaPromptLanguage` | `'auto'` \| `'中文'` \| `'英文'` | `'auto'` | 优化器角色文档（元提示词）的语言；`'auto'` 按指令语言自动检测（汉字占比 ≥30% 用中文文档，否则英文），`'中文'`/`'英文'` 固定。输出语言仍由 `outputLanguage` 独立控制。运行时可用 `/optimize --language auto\|中文\|英文` 固定或恢复自动；该覆盖是**全局**的（影响所有会话），重启回落。`--auto` / `--set-*` 同为全局覆盖 |
 | `selfRefine` | boolean | `false` | 成功优化后至多再跑一轮「精简」迭代（内部指令）；仅当仍通过校验且不更长（5% 容差）时采纳，任何失败自动回退原结果。开启会多 1 次模型调用 |
 | `optimizationProfile` | `'balanced'` \| `'fast'` | `'balanced'` | 时长档位：`balanced` 保留全部质量门（校验重试/目标对齐重试/selfRefine）；`fast` 跳过校验与目标对齐重试、禁用 selfRefine——一次结构有效即接受，最坏时长显著下降，返工率上升（显式选择才生效） |
 
@@ -43,7 +43,7 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `autoOptimize` | boolean | `false` | 是否启用自动优化钩子（前缀触发） |
+| `autoOptimize` | boolean | `true` | 是否启用自动优化钩子（前缀触发）。**热开关**：设置面板改动即时生效（含初始关闭时打开），无需重启 |
 | `autoOptimizePrefix` | string | `'/optimize '` | 自动优化的触发前缀（可改为 `/优化 ` 等） |
 | `autoOptimizeAll` | boolean | `false` | 钩子优化**每条**用户文本消息（不止前缀触发） |
 | `hookIncludeOriginal` | boolean | `false` | 钩子替换消息时保留原文（原文+优化结果双写） |
@@ -55,7 +55,7 @@
 | `cacheEnabled` | boolean | `true` | 内存缓存校验成功的结果（同请求零模型调用，LRU+TTL，重载即清空） |
 | `cacheMaxEntries` | int 0–10000 | `200` | 缓存条目上限（LRU 淘汰）；`0` 关闭存储 |
 | `cacheTtlMs` | int ≥0 | `600000` | 缓存有效期（毫秒）；`0` 不设过期 |
-| `cacheFuzzyMatch` | boolean | `true` | 近失配热启动：精确未命中时，相似缓存指令（或同指令新上下文）作为起点走迭代，而非从零优化（省时省 token） |
+| `cacheFuzzyMatch` | boolean | `true` | 近失配热启动：精确未命中时，相似缓存指令作为起点走迭代，而非从零优化（省时省 token）。**隔离**：候选必须与本次请求同缓存作用域（会话）、同上下文、同 provider/model，跨会话/跨上下文/跨路由不复用 |
 | `cacheFuzzyThreshold` | number 0–1 | `0.6` | 近失配的 bigram-Jaccard 相似度阈值 |
 
 ## 上下文感知
@@ -194,7 +194,7 @@
 | `evalJudge` | boolean | `true` | 是否启用 LLM 判官。`false` → 只跑确定性层（结构门 + 期望子串），全离线、零额外调用 |
 | `evalJudgeProvider` | string | — | 判官模型路由（须与 `evalJudgeModel` 同时配置，否则加载即报错）。不配则复用优化器路由；**建议换成不同模型**以避免自评偏差 |
 | `evalJudgeModel` | string | — | 判官模型 id（见上） |
-| `evalMineSessions` | boolean | `false` | 是否从本机会话历史（`sessionQuery` 全文检索）挖掘真实指令作为评测样本。**隐私**：挖掘到的指令只在内存中使用，**绝不写入状态文件**（只存分数与长度），与 episode 日志同规则 |
+| `evalMineSessions` | boolean | `false` | 会话挖掘的**总开关**：`false` 时 `/optimize-eval run --mine` 不生效并明确提示需开启本项；`true` 时每次 `run` 都挖掘（无旗标也挖）。挖掘经 `sessionQuery` 全文检索**本机全部会话**（不限当前会话），命中的指令片段作为评测样本**送模型**优化与判分。**隐私**：片段只在内存中使用，**绝不写入状态文件**（只存分数与长度），与 episode 日志同规则 |
 | `evalMineLimit` | number | `5` | 一次挖掘追加的样本上限 |
 | `evalSet` | 数组 | — | 部署自有用例，追加到内置金标集之后；`id` 与金标用例同名则**覆盖**它。字段：`id?`、`instruction`（必填）、`dimensions?`（额外启用的评分维度 id）、`mustInclude?`、`mustNotInclude?`（注入金丝雀）、`injection?` |
 | `evalRubric` | 数组 | — | 覆盖内置评分维度：`{ id, weight?, enabled? }`。`id` 写错会在**加载时**报错（不会静默用默认权重评分） |

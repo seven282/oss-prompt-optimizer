@@ -8,6 +8,89 @@
 - 版本号遵循十进制进位：末尾 +1，满 10 向前进位（`1.3.9` + 1 = `1.4.0`），**不会出现尾位 ≥ 10**。
 - 已发布的历史条目**不再改写**；本条约定适用于新条目。
 
+## [1.13.6] - 2026-12-23
+
+**门禁批次：覆盖率口径说清、文档漂移可机检阻断、CI 矩阵补齐。** 无运行时行为变化。
+
+### Changed
+
+- **覆盖率口径（M8）**：分母明示为 `src/**/*.ts` + `client/client.js`。`src/` 四维
+  ≥95% 不变（glob 阈值），另加每文件下限（S90/B80/F85/L95，取实测最低档之下的
+  ratchet）；`client.js` 不混进 95——它实测约 S58.9/B48.3/F62.5/L58.1
+  （设置页渲染路径假宿主驱动不到），单设向下取整的 ratchet 下限 S58/B48/F62/L58，
+  回退即红。客户端测试改用 `vm.Script` 带真实文件名加载，V8 覆盖率才归属得到它
+  （此前读作 0%）；新增入口公共面测试，两个 barrel 文件不再以 0% 躺在聚合数之下。
+  未覆盖清单产出 `coverage/uncovered.md` 并进 CI job summary。
+- **文档门禁（M9）**：`check:docs` 新增 `--strict`（有问题 exit 1）并进 CI 阻断，
+  preflight P12 保持提示级；新增单一事实源校验（`engines.dsh` 与
+  `dsh.compatibility.dsh` 同值、README/AGENTS 范围文案逐字一致、兼容文档列全
+  `dshReleases`、`version` 与 CHANGELOG 最新条目一致）。修正已漂移文案：门禁数
+  统一 P1–P12、宿主阶段改述为 0.2.x/0.3.x rc、双语统一「三条硬规则」、
+  README 开发段补覆盖率/client 检查/copy-client 与 `--frozen-lockfile`。
+- **CI 矩阵（M11）**：`build-test` 加 Node 24 档（覆盖率/文档/格式门禁只在
+  Node 22 档跑，24 档跑 typecheck+test+build+preflight）；`windows-test` 加
+  build + `lib/` 漂移检查（`.gitattributes` 已全树钉 `eol=lf`，无 CRLF 假漂移）；
+  `@types/node` 由 ^24 对齐最低运行时 ^22（lockfile 同步，typecheck 通过）。
+- **发布清单（M17）**：CONTRIBUTING 新增发布清单节（升版/CHANGELOG/lib 同笔/
+  tag/npm/STORE 固定 Commit/兼容加档与矩阵同步），其中一致性项由
+  `check:docs --strict` 机检。
+- **格式与顺序（M18）**：仓库无 linter 且不引入；新增零依赖
+  `scripts/check-format.mjs`（尾随空白/末尾换行/tab 缩进，全仓实测仅
+  `src/meta.ts` 缺末尾换行，已修）并进 CI。CI 新增每周 schedule，仅跑
+  `vitest --sequence.shuffle` 抓顺序依赖，其余 job 在 schedule 时跳过。
+
+## [1.13.5] - 2026-12-23
+
+**隔离与门禁批次：模糊缓存不再跨会话复用，`--mine` 回到配置总闸，CI 证据不再能被取消或缺失。**
+
+### Fixed
+
+- **模糊缓存隔离**：近失配热启动此前只比指令相似度，别的会话、别的上下文、别的
+  provider/model 产出的结果都可能成为本次迭代的起点。缓存条目现在记录
+  scope/context/route，候选必须三者全同才可用；钩子/命令/工具内部调用传入会话作用域
+  （拿不到 session id 时用各自固定域，仍隔离 context/route）。精确缓存行为不变。
+  代价如实说：同指令换上下文不再热启动，走完整优化。
+- **`--mine` 绕过 `evalMineSessions`**：配置为 `false` 时旗标曾能直接开启挖掘。
+  现在配置是总闸——关闭时 `--mine` 明确报错提示需开启，开启时无旗标也挖掘。
+  文档同步声明：挖掘检索本机**全部会话**，命中的指令片段会送模型。
+- **`autoOptimize` 热开关失效**：钩子此前在注册时查一次开关，初始关闭时面板打开
+  不生效。现在始终注册、每次使用时读活配置，两个方向都即时生效；
+  `createUserMessage` 缺失时仍降级不注册并 warn。
+- **allMode 防回环**：钩子跳过自身产物（source kind 为 `prompt-optimizer`、旧
+  `{kind:'plugin', plugin:'prompt-optimizer'}` 归属、或以优化说明开头的文本），
+  全量模式下替换消息被喂回也不会二次优化。
+- **文档与行为对齐**：`--language` / `--auto` / `--set-*` 实为**全局覆盖**（影响所有
+  会话），双语 README 与配置文档改声明，不再称会话级；配置文档 `autoOptimize`
+  默认值由误写的 `false` 更正为 schema 的 `true`。
+
+### Changed
+
+- **CI compat 门禁**：`concurrency` 改为 main 永不取消（PR 仍取消旧 run）；
+  `compat-matrix` 补 `0.3.0-rc.4` 档，PR 只跑最新一档、main/dispatch 跑
+  `dshReleases` 全部五档，每档 Node 按宿主 engines 配（前两档 22、其余 24；
+  dsh 0.2.2 起声明 `>=24.9.0`、0.3 声明 `^24.22.3 || >=26.13.1`）。
+  矩阵与 `package.json` 的单一事实源由新增 `tests/ci-compat-contract.test.ts` 守着。
+  E3 证据缺失改为红（`if-no-files-found: error`），每档另存实际解析的宿主依赖树。
+- **CI 供应链**：全部 action pin 到完整 SHA 并升到 node24 运行时的最新 major
+  （checkout v7.0.1 / setup-node v7.2.0 / upload-artifact v7.0.2 /
+  pnpm/action-setup v6.1.1，SHA 经 `git ls-remote` 核实），消除 Node 20 action
+  弃用警告；checkout 全部 `persist-credentials: false`。
+- **audit 分流**：发现高危漏洞仍 advisory（warning 注解），但基础设施失败
+  （pnpm 缺失/网络/输出不可解析）改为 job 红，不再被 job 级
+  `continue-on-error` 一并吞掉；补 setup-node 22。
+- **Dependabot 分组**：宿主包（`@deepseek-ai/dsh-*` / `cordis` / `schemastery`）
+  排除出 minor-and-patch，单设 `host-migration` 组——宿主升级是迁移，不是例行更新。
+- **安装文档**：双语 README 补桌面端 Plugins 页安装路径（桌面 profile 名未公开，
+  不编命令）、0.3 Plugins 页设置入口、锁版本安装与卸载命令。
+
+### Security
+
+- 见 Fixed 的模糊缓存隔离与 `--mine` 总闸：两者都是「数据不该流到的地方不再流」。
+- checkout 不再持久化凭据，install 脚本读不到 `.git/config` 里的 token。
+
+单测 1132 → 1153 例（42 个文件）；覆盖率 statements 98.35% / branches 95.39% /
+functions 99.39% / lines 98.78%，四维 ≥95%。
+
 ## [1.13.4] - 2026-11-22
 
 **把「学习」从形容词变成默认关闭、可灰度、可回退的真策略层。**

@@ -3,11 +3,13 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Config } from '../src/config.js'
 import {
   AUTO_OPTIMIZE_NOTE,
+  isPromptOptimizerMessage,
   isTriggered,
   messageText,
   optimizedMessage,
   registerAutoOptimizeHook,
 } from '../src/hook.js'
+import type { Capabilities } from '../src/compat/capability.js'
 import type { OptimizeOptions, PromptOptimizerService } from '../src/optimizer.js'
 
 const BASE_CONFIG: Config = {
@@ -103,11 +105,12 @@ type Listener = (payload: {
 
 interface HookHarness {
   on: ReturnType<typeof vi.fn>
+  warn: ReturnType<typeof vi.fn>
   listener: Listener | undefined
 }
 
 function makeHarness(): HookHarness {
-  const state: HookHarness = { on: undefined as never, listener: undefined }
+  const state: HookHarness = { on: undefined as never, warn: vi.fn(), listener: undefined }
   const on = vi.fn((_event: string, handler: Listener) => {
     state.listener = handler
     return () => {}
@@ -116,9 +119,15 @@ function makeHarness(): HookHarness {
   return state
 }
 
-function register(state: HookHarness, config: Config, service: PromptOptimizerService) {
-  const ctx = { on: state.on } as never
-  registerAutoOptimizeHook(ctx, config, service)
+function register(
+  state: HookHarness,
+  config: Config,
+  service: PromptOptimizerService,
+  capabilities?: Capabilities,
+) {
+  const ctx = { on: state.on, logger: { warn: state.warn } } as never
+  if (capabilities === undefined) registerAutoOptimizeHook(ctx, config, service)
+  else registerAutoOptimizeHook(ctx, config, service, capabilities)
 }
 
 function nextDecision(messages: ReturnType<typeof userMessage>[]) {
@@ -164,10 +173,121 @@ describe('registerAutoOptimizeHook', () => {
     return { service, optimize }
   }
 
-  it('does not register when autoOptimize is disabled', () => {
+  it('registers while disabled and follows the live autoOptimize switch', async () => {
     const state = makeHarness()
-    register(state, { ...BASE_CONFIG, autoOptimize: false }, {} as PromptOptimizerService)
+    const { service } = mockService(async () => ({ prompt: FOUR_SECTIONS, optimized: true, retries: 0 }))
+    // The settings panel mutates this snapshot in place (volatile field), so
+    // the test flips the same object the listener captured.
+    const config = { ...BASE_CONFIG, autoOptimize: false }
+    register(state, config, service)
+    expect(state.on).toHaveBeenCalledTimes(1)
+
+    const run = async () => {
+      const messages = [userMessage('/optimize 帮我写周报')]
+      const next = nextDecision(messages)
+      await state.listener!(
+        { agent: {}, messages, turn: 0, step: 0, signal: new AbortController().signal },
+        next,
+      )
+      return next
+    }
+
+    // Initially off: pass-through, no model work.
+    expect(await run()).toHaveBeenCalled()
+    expect(service.optimize).not.toHaveBeenCalled()
+
+    // Panel turns it on: the already-registered listener picks it up.
+    config.autoOptimize = true
+    expect(await run()).not.toHaveBeenCalled()
+    expect(service.optimize).toHaveBeenCalledTimes(1)
+
+    // And off again: hot in both directions, no restart.
+    config.autoOptimize = false
+    expect(await run()).toHaveBeenCalled()
+    expect(service.optimize).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not register without createUserMessage, and warns even when disabled', () => {
+    const state = makeHarness()
+    const capabilities = { defineTool: null, createUserMessage: null, BlockAssembler: null } as unknown as Capabilities
+    register(state, { ...BASE_CONFIG, autoOptimize: false }, {} as PromptOptimizerService, capabilities)
     expect(state.on).not.toHaveBeenCalled()
+    expect(state.warn).toHaveBeenCalledWith(expect.stringContaining('createUserMessage'))
+  })
+
+  it('degrades with a warning when the host has no event bus', () => {
+    const warn = vi.fn()
+    const ctx = { logger: { warn } } as never
+    expect(() => registerAutoOptimizeHook(ctx, BASE_CONFIG, {} as PromptOptimizerService)).not.toThrow()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ctx.on'))
+  })
+
+  it('never re-optimizes its own replacement in all-mode (anti-loop)', async () => {
+    const state = makeHarness()
+    const { service } = mockService(async () => ({ prompt: FOUR_SECTIONS, optimized: true, retries: 0 }), true)
+    register(state, BASE_CONFIG, service)
+
+    const messages = [userMessage('帮我写周报')]
+    const decision = await state.listener!(
+      { agent: {}, messages, turn: 0, step: 0, signal: new AbortController().signal },
+      nextDecision(messages),
+    ) as { kind: 'enter'; messages: ReturnType<typeof userMessage>[] }
+    expect(service.optimize).toHaveBeenCalledTimes(1)
+
+    // Feed the replacement straight back in: it must pass through untouched.
+    const next = nextDecision(decision.messages)
+    await state.listener!(
+      { agent: {}, messages: decision.messages, turn: 0, step: 1, signal: new AbortController().signal },
+      next,
+    )
+    expect(next).toHaveBeenCalled()
+    expect(service.optimize).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips legacy-attributed and note-only own messages, then optimizes the next user message', async () => {
+    const legacy = createUserMessage({
+      content: [{ type: 'text', text: '旧版优化结果' }],
+      source: { kind: 'plugin', plugin: 'prompt-optimizer' } as never,
+    })
+    const noteOnly = userMessage(`${AUTO_OPTIMIZE_NOTE}\n\n${FOUR_SECTIONS}`)
+    expect(isPromptOptimizerMessage(legacy, messageText(legacy))).toBe(true)
+    expect(isPromptOptimizerMessage(noteOnly, messageText(noteOnly))).toBe(true)
+    expect(isPromptOptimizerMessage(userMessage('普通消息'), '普通消息')).toBe(false)
+
+    const state = makeHarness()
+    const { service } = mockService(async () => ({ prompt: FOUR_SECTIONS, optimized: true, retries: 0 }), true)
+    register(state, BASE_CONFIG, service)
+    const messages = [legacy, noteOnly, userMessage('帮我写月报')]
+    const next = nextDecision(messages)
+    const decision = await state.listener!(
+      { agent: {}, messages, turn: 0, step: 0, signal: new AbortController().signal },
+      next,
+    ) as { kind: 'enter'; messages: ReturnType<typeof userMessage>[] }
+    // Skipped own messages do not consume the one-per-step attempt.
+    expect(service.optimize).toHaveBeenCalledTimes(1)
+    expect(service.optimize).toHaveBeenCalledWith('帮我写月报', expect.anything())
+    expect(decision.messages[0]).toBe(legacy)
+    expect(decision.messages[1]).toBe(noteOnly)
+  })
+
+  it('scopes the cache to the session when the agent exposes one, else the hook domain', async () => {
+    const state = makeHarness()
+    const { service, optimize } = mockService(async () => ({ prompt: FOUR_SECTIONS, optimized: true, retries: 0 }))
+    register(state, BASE_CONFIG, service)
+
+    const withSession = [userMessage('/optimize 帮我写周报')]
+    await state.listener!(
+      { agent: { session: { id: 'sess-1' } }, messages: withSession, turn: 0, step: 0, signal: new AbortController().signal },
+      nextDecision(withSession),
+    )
+    expect(optimize.mock.calls[0]![1]?.cacheScope).toBe('session:sess-1')
+
+    const anonymous = [userMessage('/optimize 帮我写月报')]
+    await state.listener!(
+      { agent: {}, messages: anonymous, turn: 0, step: 0, signal: new AbortController().signal },
+      nextDecision(anonymous),
+    )
+    expect(optimize.mock.calls[1]![1]?.cacheScope).toBe('hook')
   })
 
   it('replaces a triggered message with the optimized prompt', async () => {

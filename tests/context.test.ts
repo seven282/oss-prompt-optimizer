@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildContextBlock, contextMessageText, gatherConversationContext } from '../src/context.js'
+import { buildContextBlock, contextMessageText, gatherConversationContext, sessionCacheScope } from '../src/context.js'
 
 /** A user-like message with text blocks (mirrors `createUserMessage` output). */
 function textMessage(...blocks: { type: string; text?: string }[]) {
@@ -122,5 +122,24 @@ describe('context gathering with nothing to say', () => {
       { content: [] },
     ]
     expect(gatherConversationContext(messages as never, { maxMessages: 4, maxTokens: 100 })).toBe('')
+  })
+})
+
+describe('sessionCacheScope', () => {
+  it('prefers the session id in every shape the host may expose it', () => {
+    expect(sessionCacheScope({ session: { id: 'a' } }, 'hook')).toBe('session:a')
+    expect(sessionCacheScope({ session: { sessionId: 'b' } }, 'hook')).toBe('session:b')
+    expect(sessionCacheScope({ sessionId: 'c' }, 'hook')).toBe('session:c')
+    // An empty id is no id: fall through to the next shape, then the domain.
+    expect(sessionCacheScope({ session: { id: '', sessionId: 'd' } }, 'hook')).toBe('session:d')
+  })
+
+  it('falls back to the fixed caller domain for any other shape', () => {
+    expect(sessionCacheScope({}, 'command')).toBe('command')
+    expect(sessionCacheScope(undefined, 'tool')).toBe('tool')
+    expect(sessionCacheScope(null, 'tool')).toBe('tool')
+    expect(sessionCacheScope('sess-1', 'tool')).toBe('tool')
+    expect(sessionCacheScope({ session: 'sess-1' }, 'tool')).toBe('tool')
+    expect(sessionCacheScope({ session: { id: 42 } }, 'tool')).toBe('tool')
   })
 })

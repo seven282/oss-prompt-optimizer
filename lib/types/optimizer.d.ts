@@ -151,6 +151,12 @@ export declare class PromptOptimizerService extends Service {
     setMetaPromptLanguage(language: 'auto' | MetaLanguage): void;
     /** Whether context-aware optimization is enabled by config. */
     isContextAware(): boolean;
+    /**
+     * Whether eval session mining is enabled by configuration. The command
+     * layer reads this to refuse `--mine` explicitly instead of letting the
+     * flag look like it worked; `runEval` enforces the same gate itself.
+     */
+    isEvalMineEnabled(): boolean;
     /** The configured context-gathering bounds (messages / tokens). */
     contextConfig(): {
         maxMessages: number;
@@ -214,6 +220,11 @@ export declare class PromptOptimizerService extends Service {
      * 阶段 1A 近失配热启动: the best cached validated entry whose instruction
      * matches the current one (identical → score 1; else bigram-Jaccard above
      * `cacheFuzzyThreshold`). The returned entry seeds an `iterate` refinement.
+     *
+     * Isolation: similarity alone never qualifies an entry. Scope, context and
+     * route must all match the current request — otherwise a similar
+     * instruction from another session (whose context the cached result was
+     * shaped by) or another provider/model would silently seed this run.
      */
     private fuzzyCandidate;
     /** Fire `optimize:start`; a throwing listener must never break the pipeline. */

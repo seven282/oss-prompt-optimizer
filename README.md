@@ -33,8 +33,17 @@ npm 包名与仓库名是 `oss-prompt-optimizer`；安装后在宿主里的**条
 ## 快速开始
 
 ```sh
+# web profile
 dsh plugin --profile web add oss-prompt-optimizer
+# 锁版本安装（把版本号换成目标版本）
+dsh plugin --profile web add oss-prompt-optimizer@1.13.4
+# 卸载
+dsh plugin --profile web remove oss-prompt-optimizer
 ```
+
+**桌面端**在应用的 **Plugins 页**搜索 `oss-prompt-optimizer` 安装（桌面 profile 名未公开，
+不要照抄 web 的命令改名猜测）；卸载同样在 Plugins 页对该条目操作。设置入口：左下角
+「设置」→ 左侧栏「提示词优化」；dsh 0.3 起也可从 **Plugins 页**打开本插件条目进入设置。
 
 安装或卸载后需**重启 harness**（`dsh web`）使 bundle 层生效。然后任选一种用法：
 
@@ -121,9 +130,10 @@ dsh plugin --profile web add oss-prompt-optimizer
 | `--feedback` | 宿主反馈计数与温度偏置 |
 | `--insights` | 当前会话的学习洞察（任务类型分布、偏好配置、成功率） |
 
-`--language` / `--auto` / `--set-*` 都是**会话级覆盖，重启回落**配置值。
+`--language` / `--auto` / `--set-*` 都是**全局覆盖**：对所有会话生效（不是只对当前会话），重启后回落配置值。
 
 `/optimize-eval` 子命令：`run [标签] [--all] [--mine]`（默认跑金标集 core 子集 8 例）、`baseline [标签]`、`show`、`list`、`rubric`、`cases`。
+`--mine` 只有在配置开启 `evalMineSessions: true` 时才生效（开启后无旗标也会挖掘）；挖掘会检索**本机全部会话**，命中的指令片段会作为评测样本**送模型**，只在内存中使用、不落盘。
 典型用法：改模板或管线前先 `run` + `baseline` 固定基准，改完再 `run`，用末行的 `DELTA` 证明这次改动**确实**更好。
 
 ## 配置
@@ -162,7 +172,7 @@ dsh plugin --profile web add oss-prompt-optimizer
 
 > **插件的任何内部缺陷都不得阻止 `dsh web` 启动。**
 
-dsh 的域包仍在 `0.1.x-rc` 阶段，导出会被搬迁或改名，所以有两条硬规则：
+dsh 的域包仍在 `0.2.x` / `0.3.x` 的 rc 阶段，导出会被搬迁或改名，所以有三条硬规则：
 
 - **R1** — `src/**` 只允许静态 import `@deepseek-ai/cordis` 与本包 `dependencies` 里的包；其余宿主包一律经 `src/compat/loader.ts`
   同步懒加载（失败返回 `null`，永不抛错）。
@@ -186,7 +196,7 @@ manifest 里以 `engines` + `dsh.compatibility` 逐版本声明：
 
 | 项 | 值 |
 |---|---|
-| Node.js | `>=22` |
+| Node.js | `>=22`（插件自身下限；宿主 dsh 0.2.2 起要求 Node `>=24.9.0`、0.3 要求 `^24.22.3 \|\| >=26.13.1`，以宿主为准） |
 | DSH 范围 | `^0.2.0-rc.2 \|\| ^0.2.1-rc.3 \|\| ^0.2.2-rc.1 \|\| ^0.3.0-rc.4` |
 | 已验证版本 | `0.2.0-rc.2`、`0.2.1-rc.3`、`0.2.2-rc.1`、`0.2.2-rc.5`、`0.3.0-rc.4`（桌面运行时另由 P9 实测） |
 
@@ -196,11 +206,14 @@ manifest 里以 `engines` + `dsh.compatibility` 逐版本声明：
 ## 开发
 
 ```sh
-pnpm install --store-dir .pnpm-store --cache-dir .pnpm-cache   # 沙箱内安装
-pnpm run typecheck    # tsc --noEmit
+pnpm install --frozen-lockfile   # 按 lockfile 安装（沙箱内加 --store-dir .pnpm-store --cache-dir .pnpm-cache）
+pnpm run typecheck    # tsc --noEmit（src/tests）+ 客户端 client/*.js 检查（tsconfig.client.json）
 pnpm test             # vitest（mock llm，不依赖真实密钥）
-pnpm run build        # tsc -p tsconfig.build.json → lib/
-pnpm preflight        # 门禁 P1–P10；加 --browser-e2e 追加 P11（真浏览器，沙箱外跑）
+pnpm test:coverage    # 覆盖率门禁：src 四维 ≥95% + 每文件下限，client 单设 ratchet 下限
+pnpm run build        # tsc -p tsconfig.build.json + copy-client（client.js → lib/client.js）
+pnpm check:docs --strict   # 文档门禁（CI 阻断；preflight 内 P12 为提示级）
+pnpm check:format     # 零依赖格式检查（尾随空白 / 末尾换行 / tab 缩进）
+pnpm preflight        # 门禁 P1–P12；P11 需 --browser-e2e（真浏览器，沙箱外跑）
 pnpm e3               # 一次性 Profile 验收：安装 → 启动 → 卸载（沙箱外跑）
 pnpm e4               # 设置面真浏览器验收：换证 → 字段渲染 → 写盘（沙箱外跑）
 ```

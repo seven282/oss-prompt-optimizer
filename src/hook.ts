@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { probeCapabilities, PROMPT_OPTIMIZER_MESSAGE_SOURCE, type Capabilities } from './compat/capability.js'
 import type { Config } from './config.js'
-import { contextMessageText, gatherConversationContext } from './context.js'
+import { contextMessageText, gatherConversationContext, sessionCacheScope } from './context.js'
 import { OptimizeError, OptimizeErrorCode } from './errors.js'
 import type { PromptOptimizerService } from './optimizer.js'
 
@@ -22,6 +22,21 @@ export function isTriggered(text: string, prefix: string): boolean {
 
 /** Short note prefixed to the replacement so the model knows the text was optimized. */
 export const AUTO_OPTIMIZE_NOTE = '（原始指令已由 prompt-optimizer 自动优化为以下提示词，请按此执行）'
+
+/**
+ * Whether a message is this plugin's own replacement, in any of the shapes a
+ * host may hand back: the current source kind, the legacy plugin attribution,
+ * or — when the source was stripped in transit — the note the replacement
+ * text starts with. The hook never re-optimizes its own output: in all-mode
+ * the replacement is itself a non-empty user text, so without this guard a
+ * host that re-enters `agent/pre-step` with the replaced messages would loop.
+ */
+export function isPromptOptimizerMessage(message: UserMessage, text: string): boolean {
+  const source = (message as { source?: { kind?: unknown; plugin?: unknown } }).source
+  if (source?.kind === 'prompt-optimizer') return true
+  if (source?.kind === 'plugin' && source.plugin === 'prompt-optimizer') return true
+  return text.startsWith(AUTO_OPTIMIZE_NOTE)
+}
 
 /**
  * Build the replacement user message carrying the optimized prompt. When
@@ -58,7 +73,11 @@ export function optimizedMessage(
 /**
  * Register the auto-optimize hook: an `agent/pre-step` waterfall listener that
  * replaces the first eligible user message with the optimized prompt before it
- * enters the model step. No-op when `config.autoOptimize` is false.
+ * enters the model step. The listener is registered even when
+ * `config.autoOptimize` starts false and re-reads the switch on every use:
+ * the field is volatile (settings-panel edits mutate the snapshot in place),
+ * so gating registration on the initial value would make turning it on in
+ * the panel a save that never takes effect until restart.
  *
  * A message is eligible when it carries the trigger prefix, or — with
  * `config.autoOptimizeAll` — when it has any non-empty text. The prefix is
@@ -79,15 +98,24 @@ export function registerAutoOptimizeHook(
   service: PromptOptimizerService,
   capabilities: Capabilities = probeCapabilities(),
 ): void {
-  if (!config.autoOptimize) return
   if (capabilities.createUserMessage === null) {
     ctx.logger?.warn?.(
       'prompt-optimizer: autoOptimize is disabled — host does not expose createUserMessage',
     )
     return
   }
-  const prefix = config.autoOptimizePrefix
+  if (typeof ctx.on !== 'function') {
+    // Registration is unconditional now (live switch), so a host surface
+    // without the event bus must degrade this feature, not the plugin load.
+    ctx.logger?.warn?.(
+      'prompt-optimizer: autoOptimize is disabled — host does not expose ctx.on',
+    )
+    return
+  }
   ctx.on('agent/pre-step', async (payload, next) => {
+    // Live switch (see above): read per use, never captured at registration.
+    if (!config.autoOptimize) return next()
+    const prefix = config.autoOptimizePrefix
     let attempted = false
     let replaced = false
     const nextMessages: UserMessage[] = []
@@ -98,7 +126,9 @@ export function registerAutoOptimizeHook(
       // switch) optimizes every non-empty text message; otherwise only
       // trigger-prefixed messages are eligible.
       const allMode = service.isAutoOptimizeAll()
-      const matches = allMode ? text.trim().length > 0 : isTriggered(text, prefix)
+      // Anti-loop: our own replacement is never eligible, in any mode.
+      const matches = !isPromptOptimizerMessage(message, text)
+        && (allMode ? text.trim().length > 0 : isTriggered(text, prefix))
       if (!attempted && matches) {
         attempted = true
         const instruction = (allMode ? text : text.slice(prefix.length)).trim()
@@ -113,6 +143,7 @@ export function registerAutoOptimizeHook(
         try {
           const result = await service.optimize(instruction, {
             signal: payload.signal,
+            cacheScope: sessionCacheScope(payload.agent, 'hook'),
             ...(context.length > 0 ? { context } : {}),
           })
           if (result.optimized) {

@@ -21,7 +21,7 @@ interface ToolDef {
   }
   timeoutMs: number
   isConcurrencySafe: () => boolean
-  execute: (args: Record<string, unknown>, exec: { signal: AbortSignal }) => Promise<unknown>
+  execute: (args: Record<string, unknown>, exec: { signal: AbortSignal; agent?: unknown }) => Promise<unknown>
   presentCall: (args: { instruction: string }) => Record<string, unknown>
 }
 
@@ -78,7 +78,7 @@ describe('registerPromptOptimizeTool', () => {
       { instruction: '写周报', temperature: 0.5, maxTokens: 900, localTemplate: 'hybrid' },
       { signal },
     )
-    expect(service.optimize).toHaveBeenCalledWith('写周报', { signal, temperature: 0.5, maxTokens: 900, localTemplate: 'hybrid' })
+    expect(service.optimize).toHaveBeenCalledWith('写周报', { signal, cacheScope: 'tool', temperature: 0.5, maxTokens: 900, localTemplate: 'hybrid' })
     expect(service.iterate).not.toHaveBeenCalled()
   })
 
@@ -88,7 +88,8 @@ describe('registerPromptOptimizeTool', () => {
     registerPromptOptimizeTool(host.ctx as never, CONFIG, service as never)
     const signal = new AbortController().signal
     await host.tools[0]!.execute({ instruction: '写周报' }, { signal })
-    expect(service.optimize).toHaveBeenCalledWith('写周报', { signal })
+    // No agent on the execution: the fixed tool domain scopes the cache.
+    expect(service.optimize).toHaveBeenCalledWith('写周报', { signal, cacheScope: 'tool' })
   })
 
   it('iterates when lastOptimized is present, defaulting a missing instruction to empty', async () => {
@@ -97,8 +98,20 @@ describe('registerPromptOptimizeTool', () => {
     registerPromptOptimizeTool(host.ctx as never, CONFIG, service as never)
     const signal = new AbortController().signal
     await host.tools[0]!.execute({ instruction: '写周报', lastOptimized: '上一版' }, { signal })
-    expect(service.iterate).toHaveBeenCalledWith('上一版', '', { signal })
+    expect(service.iterate).toHaveBeenCalledWith('上一版', '', { signal, cacheScope: 'tool' })
     expect(service.optimize).not.toHaveBeenCalled()
+  })
+
+  it('scopes the cache to the executing session when the agent exposes one', async () => {
+    const host = makeHost()
+    const service = makeService()
+    registerPromptOptimizeTool(host.ctx as never, CONFIG, service as never)
+    const signal = new AbortController().signal
+    await host.tools[0]!.execute(
+      { instruction: '写周报' },
+      { signal, agent: { session: { id: 'sess-9' } } },
+    )
+    expect(service.optimize).toHaveBeenCalledWith('写周报', { signal, cacheScope: 'session:sess-9' })
   })
 
   it('renders the prompt on success and an explicit fallback label on failure', () => {

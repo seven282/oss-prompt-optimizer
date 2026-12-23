@@ -26,7 +26,7 @@ the hot path is byte-identical to before.
 | `maxCalls` | int 1–20 | `4` | Total model-call budget for one optimization (first pass + expansion + retries); exceeding it falls back to the original text and reports `TOO_MANY_CALLS` |
 | `outputLanguage` | string | `'auto'` | Output language; `'auto'` follows the instruction's language, any other value pins it |
 | `outputStyle` | `'plain'` \| `'role-task-goal'` \| `'sections'` | `'plain'` | Output shape: continuous prose with no headings (default, cheapest), three labelled lines (`Role: / Task: / Goal:`, easy for a downstream step to parse; the goal line merges background constraints and the output contract), or four headings (`## Role` / `## Task` / `## Context` / `## Format`, which is also the internal frame used while optimizing) |
-| `metaPromptLanguage` | `'auto'` \| `'中文'` \| `'英文'` | `'auto'` | Language of the optimizer's role document (the meta-prompt). `'auto'` detects the instruction's language (Chinese when ≥30% of characters are Han, otherwise English); the other two pin it. The *output* language stays under `outputLanguage`. At runtime `/optimizer-language auto\|中文\|英文` pins or restores detection |
+| `metaPromptLanguage` | `'auto'` \| `'中文'` \| `'英文'` | `'auto'` | Language of the optimizer's role document (the meta-prompt). `'auto'` detects the instruction's language (Chinese when ≥30% of characters are Han, otherwise English); the other two pin it. The *output* language stays under `outputLanguage`. At runtime `/optimize --language auto\|中文\|英文` pins or restores detection; the override is **global** (every session) and falls back on restart, as are `--auto` / `--set-*` |
 | `selfRefine` | boolean | `false` | After a successful optimization, run at most one further "tighten" iteration (an internal instruction). It is adopted only if the result still passes validation and is no longer (5% tolerance); any failure reverts to the previous result. Costs one extra model call |
 | `optimizationProfile` | `'balanced'` \| `'fast'` | `'balanced'` | Latency tier: `balanced` keeps every quality gate (validation retry, goal-alignment retry, `selfRefine`); `fast` skips the validation and goal-alignment retries and disables `selfRefine` — the first structurally valid output is accepted, worst-case latency drops sharply and rework rises (only takes effect when chosen explicitly) |
 
@@ -55,7 +55,7 @@ the hot path is byte-identical to before.
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `autoOptimize` | boolean | `false` | Enable the auto-optimization hook (prefix-triggered) |
+| `autoOptimize` | boolean | `true` | Enable the auto-optimization hook (prefix-triggered). **Hot switch**: panel edits apply immediately, including turning it on from an initially-off state — no restart |
 | `autoOptimizePrefix` | string | `'/optimize '` | Trigger prefix for auto-optimization |
 | `autoOptimizeAll` | boolean | `false` | Hook optimizes **every** user text message, not just the prefix |
 | `hookIncludeOriginal` | boolean | `false` | Keep the original text when the hook rewrites a message (original + result) |
@@ -67,7 +67,7 @@ the hot path is byte-identical to before.
 | `cacheEnabled` | boolean | `true` | In-memory cache of validated results (a repeat request costs zero model calls; LRU + TTL, cleared on reload) |
 | `cacheMaxEntries` | int 0–10000 | `200` | Entry ceiling (LRU eviction); `0` disables storage |
 | `cacheTtlMs` | int ≥0 | `600000` | Entry lifetime (ms); `0` never expires |
-| `cacheFuzzyMatch` | boolean | `true` | Near-miss warm start: on an exact miss, a similar cached instruction (or the same instruction under a new context) becomes the starting point for iteration instead of optimizing from scratch |
+| `cacheFuzzyMatch` | boolean | `true` | Near-miss warm start: on an exact miss, a similar cached instruction becomes the starting point for iteration instead of optimizing from scratch. **Isolation**: a candidate must share this request's cache scope (session), context and provider/model — never reused across sessions, contexts or routes |
 | `cacheFuzzyThreshold` | number 0–1 | `0.6` | bigram-Jaccard similarity threshold for a near miss |
 
 ## Context awareness
@@ -206,7 +206,7 @@ the hot path is byte-identical to before.
 | `evalJudge` | boolean | `true` | Enable the LLM judge. `false` runs the deterministic layer only (structural gate + expected substrings), fully offline with no extra calls |
 | `evalJudgeProvider` | string | — | Judge model route (must be configured together with `evalJudgeModel`, otherwise loading throws). When unset it reuses the optimizer route; **a different model is recommended** to avoid self-preference bias |
 | `evalJudgeModel` | string | — | Judge model id (see above) |
-| `evalMineSessions` | boolean | `false` | Mine real instructions from this machine's session history (`sessionQuery` full-text search) as evaluation cases. **Privacy**: mined instructions are used in memory only and are **never written to the state file** (scores and lengths only), the same rule as the episode log |
+| `evalMineSessions` | boolean | `false` | The **master switch** for session mining: while `false`, `/optimize-eval run --mine` has no effect and says so; while `true`, every `run` mines, flag or not. Mining full-text-searches **every session on this machine** via `sessionQuery` (not just the current one) and sends the matched instruction snippets **to the model** as eval cases. **Privacy**: snippets are used in memory only and **never written to the state file** (scores and lengths only), the same rule as the episode log |
 | `evalMineLimit` | number | `5` | Cap on samples appended per mining run |
 | `evalSet` | array | — | Deployment-specific cases appended after the built-in golden set; an `id` matching a built-in case **replaces** it. Fields: `id?`, `instruction` (required), `dimensions?`, `mustInclude?`, `mustNotInclude?` (injection canary), `injection?` |
 | `evalRubric` | array | — | Override the built-in scoring dimensions: `{ id, weight?, enabled? }`. A misspelled `id` fails **at load** rather than silently scoring with the default weight |
