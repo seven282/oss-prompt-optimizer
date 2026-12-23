@@ -306,10 +306,19 @@ export interface Config {
    * instruction-is-data guardrail line — violations fail the load loudly.
    */
   metaPromptTemplate?: CustomTemplateSet
-  /** Optional explicit provider route; provider and model must be set together. */
-  provider?: string
-  /** Optional explicit model id; provider and model must be set together. */
-  model?: string
+  /**
+   * Optional pinned provider route; provider and model must be set together.
+   * Empty (the default) follows the host default model selection.
+   */
+  provider: string
+  /** Optional pinned model id; empty follows the host default selection. */
+  model: string
+  /**
+   * When true, the ✨ button shows the optimized prompt in a preview card
+   * (diff / copy / direction re-optimize) and only writes it back to the
+   * draft after the user confirms. Default `false` keeps direct write-back.
+   */
+  previewBeforeWrite: boolean
   /** Stream early-stop: consecutive low-growth chunks threshold (default 16, since 1.4.5). */
   earlyStopTailChunks?: number
   /** Stream early-stop: single chunk growth threshold considered "tail" (default 24, since 1.4.5). */
@@ -452,6 +461,15 @@ export const LIVE_CONFIG_KEYS = [
   'localTemplate',
   'autoOptimize',
   'autoAdapt',
+  // Batch 3 advanced panel fields: each is read per use (route resolution,
+  // per-call deadline, context gathering, ✨ click), so a panel edit takes
+  // effect on the next run without a restart.
+  'provider',
+  'model',
+  'timeoutMs',
+  'contextMaxMessages',
+  'contextMaxTokens',
+  'previewBeforeWrite',
 ] as const
 
 /**
@@ -461,7 +479,7 @@ export const LIVE_CONFIG_KEYS = [
  * ⚠️ Two shapes meet here; the `as unknown as` at the end of the literal is the
  * seam between them, not a silenced mismatch:
  *
- *  - **Runtime** — eight keys carry `volatile()`, so schemastery hands the
+ *  - **Runtime** — the live keys carry `volatile()`, so schemastery hands the
  *    loader cosmokit *references* (`{ get(), [Symbol.for('cosmokit.volatile.write')] }`)
  *    for them rather than values. `adoptLiveConfig()` (`live-config.ts`) reads
  *    those references into a plain `Config` before the plugin ever touches them.
@@ -481,7 +499,7 @@ export const Config: z<Config> = z.object({
   maxCalls: z.number().step(1).min(1).max(20).default(4),
   maxInputChars: z.number().step(1).min(1).max(100000).default(4000),
   maxInputTokens: z.number().step(1).min(0).max(200000).default(3000),
-  timeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(60000),
+  timeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(60000).volatile(),
   outputLanguage: z.string().default('auto'),
   // ---- live fields (see LIVE_CONFIG_KEYS) -------------------------------
   outputStyle: z.union(['sections', 'plain', 'role-task-goal']).default('plain').volatile(),
@@ -509,8 +527,8 @@ export const Config: z<Config> = z.object({
   cacheFuzzyThreshold: z.number().min(0).max(1).default(0.6),
   senseNeeds: z.boolean().default(false),
   contextAware: z.boolean().default(true).volatile(),
-  contextMaxMessages: z.number().step(1).min(0).max(100).default(10),
-  contextMaxTokens: z.number().step(1).min(0).max(200000).default(800),
+  contextMaxMessages: z.number().step(1).min(0).max(100).default(10).volatile(),
+  contextMaxTokens: z.number().step(1).min(0).max(200000).default(800).volatile(),
   outputLengthMaxTokens: z.number().step(1).min(0).max(200000).default(800),
   situationProfileLevel: z.union(['off', 'minimal', 'full']).default('full').volatile(),
   goalAlignmentRetry: z.boolean().default(true),
@@ -528,8 +546,9 @@ export const Config: z<Config> = z.object({
     iterateZh: z.string(),
     iterateEn: z.string(),
   }),
-  provider: z.string(),
-  model: z.string(),
+  provider: z.string().default('').volatile(),
+  model: z.string().default('').volatile(),
+  previewBeforeWrite: z.boolean().default(false).volatile(),
   earlyStopTailChunks: z.number().step(1).min(1).max(100).default(16),
   earlyStopTailGrowth: z.number().step(1).min(1).max(200).default(24),
   autoAdapt: z.boolean().default(true).volatile(),

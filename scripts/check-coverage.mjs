@@ -41,7 +41,7 @@ const reportPath = process.argv[2] ? resolve(process.argv[2]) : join(root, 'cove
 
 const SRC_AGGREGATE = { statements: 95, branches: 95, functions: 95, lines: 95 }
 const SRC_PER_FILE = { statements: 90, branches: 80, functions: 85, lines: 95 }
-const CLIENT_FLOOR = { statements: 58, branches: 48, functions: 62, lines: 58 }
+const CLIENT_FLOOR = { statements: 66, branches: 53, functions: 63, lines: 67 }
 
 if (!existsSync(reportPath)) {
   console.error(`check-coverage: ${relative(root, reportPath)} missing — run vitest --coverage first`)

@@ -78,6 +78,7 @@ const DEFAULT_CONFIG: Config = {
   localTemplate: 'off',
   hybridAlignThreshold: 0.4,
   autoAdapt: false,
+  previewBeforeWrite: false,
   minAdaptEpisodes: 10,
   persistState: false,
   // Evaluation harness (1.11.0): judge off by default in tests — every judge
@@ -390,7 +391,7 @@ describe('PromptOptimizerService.optimize', () => {
   it('resolves the route from agentDefaultModel when config has none', async () => {
     const state = makeCtx([textStream(FOUR_SECTIONS)])
     state.selection = { provider: 'custom-provider', model: 'custom-model', reasoningEffort: 'high' }
-    const service = makeService(state, { ...DEFAULT_CONFIG, provider: undefined, model: undefined })
+    const service = makeService(state, { ...DEFAULT_CONFIG, provider: '', model: '' })
     const result = await service.optimize('x')
     expect(result.optimized).toBe(true)
     const options = state.streamCalls[0]
@@ -401,13 +402,13 @@ describe('PromptOptimizerService.optimize', () => {
 
   it('fails loudly when provider and model are configured separately', async () => {
     const state = makeCtx([])
-    const service = makeService(state, { ...DEFAULT_CONFIG, provider: 'p', model: undefined })
+    const service = makeService(state, { ...DEFAULT_CONFIG, provider: 'p', model: '' })
     await expect(service.optimize('x')).rejects.toThrow(/configured together/)
   })
 
   it('fails loudly when no route is available at all', async () => {
     const state = makeCtx([])
-    const service = makeService(state, { ...DEFAULT_CONFIG, provider: undefined, model: undefined })
+    const service = makeService(state, { ...DEFAULT_CONFIG, provider: '', model: '' })
     await expect(service.optimize('x')).rejects.toThrow(/no model route/)
   })
 
@@ -798,7 +799,7 @@ Markdown 文档，不超过 500 字。`
 
   it('throws OptimizeError(NO_MODEL_ROUTE) when no route exists', async () => {
     const state = makeCtx([])
-    const service = makeService(state, { ...DEFAULT_CONFIG, provider: undefined, model: undefined })
+    const service = makeService(state, { ...DEFAULT_CONFIG, provider: '', model: '' })
     const error = await service.optimize('x').then(() => null, (e: unknown) => e)
     expect(error).toBeInstanceOf(OptimizeError)
     expect((error as OptimizeError).code).toBe('NO_MODEL_ROUTE')
@@ -1128,7 +1129,7 @@ describe('PromptOptimizerService events', () => {
   it('reports the host-resolved route including the reasoning effort', async () => {
     const state = makeCtx([textStream(FOUR_SECTIONS)])
     state.selection = { provider: 'custom-provider', model: 'custom-model', reasoningEffort: 'high' }
-    const service = makeService(state, { ...DEFAULT_CONFIG, provider: undefined, model: undefined })
+    const service = makeService(state, { ...DEFAULT_CONFIG, provider: '', model: '' })
     await service.optimize('帮我写一份 PRD')
     const done = state.emitCalls[1].payload as { route?: unknown; genAi?: Record<string, unknown> }
     expect(done.route).toEqual({ provider: 'custom-provider', model: 'custom-model', reasoningEffort: 'high' })
@@ -1307,8 +1308,8 @@ describe('PromptOptimizerService cache (ADR-008)', () => {
     const state = makeCtx(() => textStream(FOUR_SECTIONS))
     const service = makeService(state, {
       ...DEFAULT_CONFIG,
-      provider: undefined,
-      model: undefined,
+      provider: '',
+      model: '',
       cacheFuzzyThreshold: 0.4,
     })
     state.selection = { provider: 'p1', model: 'm1' }

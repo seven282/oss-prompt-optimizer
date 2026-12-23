@@ -22,6 +22,7 @@ npm 包名与仓库名是 `oss-prompt-optimizer`；安装后在宿主里的**条
 - [功能](#功能)
 - [使用](#使用)
 - [配置](#配置)
+- [权限与数据](#权限与数据)
 - [兼容性](#兼容性)
 - [开发](#开发)
 - [故障排查](#故障排查)
@@ -61,7 +62,8 @@ dsh plugin --profile web remove oss-prompt-optimizer
 - **工具 `prompt_optimize`** — agent 可调用；传 `instruction` 返回优化后的提示词，传 `lastOptimized` + `iterateInstruction` 迭代改写。
 - **服务 `ctx.promptOptimizer`** — 其他插件可编程调用 `optimize(rawInput, { signal })` / `iterate(last, instruction, { signal })`；
   浏览器端经 `ctx.remote.promptOptimizer`。
-- **输入框 ✨ 按钮** — composer 工具行的常驻图标；优化中再点即取消；成功后短暂显示「消耗 ≈N tokens」并切换为撤销态（↺），草稿未手动编辑时可恢复原文；成功/失败/撤销均经 `aria-live` 播报。
+- **输入框 ✨ 按钮** — composer 工具行的常驻图标；优化中显示分析 / 生成 / 校验阶段与已用时，再点即取消（迟到结果不会写回）；
+  成功后短暂显示「消耗 ≈N tokens」并切换为撤销态（↺），编辑过草稿时撤销需二次确认；失败显示常驻错误卡（原因与下一步、重试入口），草稿不丢失。
 
 **输出形态**
 
@@ -102,7 +104,10 @@ dsh plugin --profile web remove oss-prompt-optimizer
 **集成与运维**
 
 - **自动优化钩子** — 以 `/optimize ` 开头的消息在进入模型前被自动优化（前缀剥离）；无前缀消息原样进入模型。`/optimize --auto` 控制开关。
-- **设置面板** — 左下角「设置」→ 左侧栏「提示词优化」；8 个常用开关改动**即时生效并持久化**。宿主无设置服务或当前连接不可写时，面板**降级为只读并写明原因**。
+- **设置面板** — 左下角「设置」→ 左侧栏「提示词优化」；核心开关与高级区（模型来源 / 超时 / 上下文预算 / 写回前预览）共 14 项，
+  改动**即时生效并持久化**。宿主无设置服务或当前连接不可写时，面板**降级为只读并写明原因**。
+- **可选预览模式** — `previewBeforeWrite` 默认关（保持直写）；开启后 ✨ 先展示原文 / 优化结果 diff，可复制、按更简洁 / 更详细 / 更技术方向再优化，
+  确认后才写回，放弃则草稿原样保留。自动优化钩子路径无预览（消息直接进入模型），恢复靠关闭钩子或改用 ✨ / 命令。
 - **客户端文案跟随界面语言** — 翻译器按调用现取（而非 `apply()` 时捕获），✨ 按钮的全部 `title` / `aria-label` 与播报文案一并进字典。
 - 全部注册（工具 / 命令 / 钩子 / 设置项）均为 effect 作用域，插件卸载自动清理。
 
@@ -138,7 +143,7 @@ dsh plugin --profile web remove oss-prompt-optimizer
 
 ## 配置
 
-设置面板只列**需要用户决策的 8 个开关**：
+设置面板列**核心开关 8 项 + 高级区 6 项**（高级区改动同样即时生效）：
 
 | 字段 | 默认 | 作用 |
 |---|---|---|
@@ -150,8 +155,14 @@ dsh plugin --profile web remove oss-prompt-optimizer
 | `localTemplate` | `off` | 本地模板模式（off / on / hybrid） |
 | `autoOptimize` | `true` | 前缀触发的自动优化 |
 | `autoAdapt` | `true` | 自迭代适配 |
+| `provider` / `model` | 空 | 模型来源：都空 = 跟随宿主默认模型；成对填写 = 固定（pinned）；只填其一在优化时报 `NO_MODEL_ROUTE`。宿主提供模型目录时给出输入建议，目录不可用则手填 |
+| `timeoutMs` | `60000` | 单次模型调用超时（毫秒）；面板改动对 ✨ / 命令 / 钩子即时生效，工具层超时在重启后更新 |
+| `contextMaxMessages` | `10` | 上下文采集最近消息条数上限；`0` 关闭 |
+| `contextMaxTokens` | `800` | 上下文 token 预算；`0` 关闭截断 |
+| `previewBeforeWrite` | `false` | ✨ 写回前预览（默认关 = 直写） |
 
-其余（温度 / 预算 / 模板 / 评测 / 择优…）默认已调优，写在 `cordis.patch.yml`：
+其余（温度 / 模板 / 评测 / 择优…）默认已调优，写在 `cordis.patch.yml`。设置由宿主按 profile 保存：web 与桌面各自 profile 的设置互不自动同步；
+桌面 profile 名未公开，不要照抄 web 命令猜名（桌面真机验证仍待 P9）。
 
 ```yaml
 - insert:
@@ -165,6 +176,18 @@ dsh plugin --profile web remove oss-prompt-optimizer
 
 > 全部配置键、默认值与副作用：**[docs/configuration.md](docs/configuration.md)**
 > 非法配置（类型错误、越界、未知键）在加载时响亮失败。
+
+## 权限与数据
+
+| 项 | 实际行为 |
+|---|---|
+| 读什么 | 当前指令；`contextAware` 默认开时读最近对话（上限见 `contextMaxMessages` / `contextMaxTokens`）注入元提示词；宿主反馈只读 rating / 分类 / 是否含备注，不读备注原文。评测挖掘默认关，开启后检索本机全部会话并把命中片段送模型 |
+| 写什么 | 仅 `state.json`（默认 `$DSH_HOME/oss-prompt-optimizer/state.json`，无 `DSH_HOME` 时 `~/.dsh/oss-prompt-optimizer/state.json`）；`persistState: false` 并重启可停写。卸载不删除该文件，需手动删 |
+| `state.json` 内容 | 统计与用量台账、最近 200 条 episode 元数据（不含指令原文）、20 条事件、最近 10 次评测（含判官理由文本与标签，可能引用指令片段）、学习数值。文件权限由宿主 / 系统默认决定，本插件不设 0600 |
+| 网络 | 本插件**无直连网络代码**，但指令与上下文会经宿主 `llm` 服务发给所配置的 provider / model——「无直连」不等于数据不出本机 |
+| 进程与信任边界 | 与宿主同 Node 进程、客户端半边在宿主 Web UI 内；无细粒度权限声明，安装即信任本插件代码。生命周期事件向同进程订阅者广播未截断原文与完整结果，无关闭开关 |
+| 内存缓存 | 默认开，200 条 / 10 分钟，存指令、上下文与结果明文于内存；关闭缓存停止使用但不立即清空，过期或重启清除 |
+| 凭据 | 不读凭据文件、不触碰密钥；模型调用全经宿主 `LLM` 服务 |
 
 ## 兼容性
 
@@ -231,6 +254,10 @@ R2b 的直接症状（直读未注入的服务，或把带点服务名当父级�
 
 **设置页字段灰掉，或提示「宿主拒绝了这次修改」** — 面板读不到可写表单时的**有意降级**：宿主无 `configForms` 服务、`status !== 'ready'` 或 `writable === false`。配置仍走
 `cordis.patch.yml`，功能不受影响。
+
+**优化失败** — ✨ 错误卡会写明错误码对应的原因与下一步，草稿保留，可直接重试。常见：`NO_MODEL_ROUTE`（provider / model 只填其一，或宿主无默认模型：
+成对填写或在宿主选默认模型）、`TIMEOUT`（调大高级区超时或换快档）、装错 profile / 版本不兼容（插件不出现或宿主拒绝加载：核对安装 profile 与
+`engines.dsh` 范围，见兼容性一节）。
 
 **控制台报 `GET /api/changes.summary 404`** — **不是本插件的错误，也不是宿主 bug**。该路由属于宿主自带包
 `@deepseek-ai/dsh-client-ui-deliverables`（右侧栏「本轮改动」），数据源是 `dsh-workspace-changes` 的**进程内内存**，只在当前 `dsh` 进程跑过的轮次可查，

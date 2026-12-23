@@ -12,7 +12,7 @@ import { type AdaptationHints, type UserOverrides } from './adapt.js';
 import { type OptimizeStats } from './optimizer/usage.js';
 import { type OptimizeOptions, type OptimizeResult } from './optimizer/results.js';
 export type { ModelRoute, OptimizeStats, RunUsage } from './optimizer/usage.js';
-export type { OptimizeOptions, OptimizeResult } from './optimizer/results.js';
+export type { OptimizeOptions, OptimizeResult, OptimizeStage } from './optimizer/results.js';
 export { MaxTokensError } from './llm.js';
 /** Stable capability-owned timeout reason code for optimization calls. */
 export declare const PROMPT_OPTIMIZER_TIMEOUT_CODE = "PROMPT_OPTIMIZER_TIMEOUT";
@@ -36,7 +36,7 @@ export declare class PromptOptimizerService extends Service {
     static Config: import("@deepseek-ai/schemastery").default<Config>;
     private readonly config;
     /**
-     * The config object the loader resolved, kept by identity: its eight
+     * The config object the loader resolved, kept by identity: its live
      * `volatile()` fields are cosmokit references, and the loader mutates those
      * references in place on a live edit. `liveConfigListener` re-reads them.
      */
@@ -150,6 +150,10 @@ export declare class PromptOptimizerService extends Service {
     /** Set the runtime role-document language override; `'auto'` clears it (fall back to config). */
     setMetaPromptLanguage(language: 'auto' | MetaLanguage): void;
     /** Whether context-aware optimization is enabled by config. */
+    /** Whether the ✨ button previews before write-back (live panel switch). */
+    isPreviewBeforeWrite(): boolean;
+    /** Report a real pipeline stage to the caller's observer, if any. */
+    private reportProgress;
     isContextAware(): boolean;
     /**
      * Whether eval session mining is enabled by configuration. The command

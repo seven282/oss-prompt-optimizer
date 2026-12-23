@@ -92,6 +92,7 @@ const BASE: Config = {
   localTemplate: 'off',
   hybridAlignThreshold: 0.4,
   autoAdapt: false,
+  previewBeforeWrite: false,
   minAdaptEpisodes: 10,
   persistState: false,
   evalThreshold: 0.6,

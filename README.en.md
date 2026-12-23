@@ -24,6 +24,7 @@ The npm package and repository are named `oss-prompt-optimizer`; inside the harn
 - [Features](#features)
 - [Usage](#usage)
 - [Configuration](#configuration)
+- [Permissions and data](#permissions-and-data)
 - [Compatibility](#compatibility)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
@@ -68,10 +69,11 @@ takes effect. Then pick any entry point:
 - **`ctx.promptOptimizer` service** — other plugins call `optimize(rawInput, { signal })` or
   `iterate(last, instruction, { signal })`; the browser side goes through
   `ctx.remote.promptOptimizer`.
-- **Input-box ✨ button** — a persistent icon in the composer toolbar. Clicking again while
-  optimizing cancels; success shows a transient "≈N tokens" hint and switches to an undo state (↺)
-  that restores the original text while the draft is unedited. Every state is announced via
-  `aria-live`.
+- **Input-box ✨ button** — a persistent icon in the composer toolbar. While optimizing it shows the
+  analyzing / generating / validating stage and elapsed time; clicking again cancels (a late result
+  never writes back). Success shows a transient "≈N tokens" hint and switches to an undo state (↺);
+  undo after editing the draft asks for a second confirming click. Failure shows a persistent error
+  card with cause, next step and retry, and the draft is kept.
 
 **Output shape**
 
@@ -145,10 +147,15 @@ takes effect. Then pick any entry point:
 - **Auto-optimize hook** — messages starting with `/optimize ` are optimized before they reach the
   model (the prefix is stripped); unprefixed messages pass through untouched. `/optimize --auto`
   toggles it.
-- **Settings panel** — Settings (bottom left) → **Prompt Optimizer** in the sidebar. The eight
-  common
-  switches apply immediately and persist. When the host exposes no writable config service the panel
-  **degrades to read-only and says why**.
+- **Settings panel** — Settings (bottom left) → **Prompt Optimizer** in the sidebar. Eight core
+  switches plus an advanced section (model source / timeout / context budget / preview before
+  write-back), 14 fields total, apply immediately and persist. When the host exposes no writable
+  config service the panel **degrades to read-only and says why**.
+- **Optional preview mode** — `previewBeforeWrite` is off by default (direct write-back stays).
+  When on, ✨ first shows an original / optimized diff with copy and concise / detailed / technical
+  direction re-optimization; only confirming writes back, discarding keeps the draft untouched. The
+  auto-optimize hook has no preview (the message goes straight to the model); recover by turning the
+  hook off or using ✨ / the command.
 - **Client copy follows the interface language** — the translator is resolved per call rather than
   captured during `apply()`, and the ✨ button's `title` / `aria-label` and announcements are in the
   dictionary.
@@ -192,7 +199,8 @@ afterwards and let the trailing `DELTA` show the change really was an improvemen
 
 ## Configuration
 
-The settings panel lists only the **eight switches a user has to decide about**:
+The settings panel lists **eight core switches plus six advanced fields**
+(advanced edits also apply immediately):
 
 | Field | Default | Purpose |
 |---|---|---|
@@ -204,9 +212,16 @@ The settings panel lists only the **eight switches a user has to decide about**:
 | `localTemplate` | `off` | Local-template mode (off / on / hybrid) |
 | `autoOptimize` | `true` | Prefix-triggered auto-optimization |
 | `autoAdapt` | `true` | Self-iteration adaptation |
+| `provider` / `model` | empty | Model source: both empty follows the host default model; a pair pins the route; exactly one filled fails with `NO_MODEL_ROUTE` at optimize time. Catalog suggestions appear when the host exposes one, otherwise type manually |
+| `timeoutMs` | `60000` | Per-call model timeout (ms); panel edits apply immediately to ✨ / command / hook, the tool-layer timeout updates on restart |
+| `contextMaxMessages` | `10` | Recent messages gathered for context; `0` disables |
+| `contextMaxTokens` | `800` | Context token budget; `0` disables truncation |
+| `previewBeforeWrite` | `false` | Preview before ✨ write-back (off by default = direct write) |
 
-Everything else (temperature, budgets, templates, evaluation, selection…) is tuned by default and
-lives in `cordis.patch.yml`:
+Everything else (temperature, templates, evaluation, selection…) is tuned by default and
+lives in `cordis.patch.yml`. Settings are saved by the host per profile: web and desktop profiles do
+not sync automatically, and the desktop profile name is not public — do not guess it from the web
+command (desktop real-device verification is still pending, P9).
 
 ```yaml
 - insert:
@@ -221,6 +236,18 @@ lives in `cordis.patch.yml`:
 > Every config key, default and side effect:
 > **[docs/configuration.en.md](docs/configuration.en.md)**
 > Invalid configuration (wrong type, out of range, unknown key) fails loudly at load time.
+
+## Permissions and data
+
+| Item | Actual behaviour |
+|---|---|
+| Reads | The current instruction; with `contextAware` on (default) the recent conversation (bounded by `contextMaxMessages` / `contextMaxTokens`) is injected into the meta-prompt; host feedback reads rating / category / has-note only, never note text. Eval mining is off by default; when enabled it searches every local session and sends matched snippets to the model |
+| Writes | Only `state.json` (default `$DSH_HOME/oss-prompt-optimizer/state.json`, else `~/.dsh/oss-prompt-optimizer/state.json`); set `persistState: false` and restart to stop. Uninstall does not delete it — remove it manually |
+| `state.json` contents | Stats and usage ledger, the last 200 episode metadata records (no instruction text), 20 events, the last 10 eval runs (including judge rationale text and labels, which may quote instruction fragments), and learning numbers. File permissions follow host / OS defaults; this plugin does not set 0600 |
+| Network | This plugin has **no direct network code**, but the instruction and context are sent through the host `llm` service to the configured provider / model — "no direct network" does not mean data stays on this machine |
+| Process and trust boundary | Same Node process as the host, client half inside the host Web UI; no fine-grained permission declaration, installing means trusting this code. Lifecycle events broadcast the untruncated input and full result to same-process subscribers, with no off switch |
+| In-memory cache | On by default, 200 entries / 10 minutes, holding instruction, context and result plaintext in memory; turning it off stops use but does not clear entries — expiry or restart does |
+| Credentials | Never reads credential files or touches keys; every model call goes through the host `LLM` service |
 
 ## Compatibility
 
@@ -303,6 +330,12 @@ name as a property of its parent).
 degradation: the host exposes no writable form (`configForms` missing, `status !== 'ready'`, or
 `writable === false`). Configuration still resolves from `cordis.patch.yml`, so nothing stops
 working.
+
+**Optimization fails** — the ✨ error card names the cause and next step for the error code, keeps
+your draft, and offers retry. Common cases: `NO_MODEL_ROUTE` (only one of provider / model filled,
+or the host has no default model: fill both or pick a host default), `TIMEOUT` (raise the advanced
+timeout or use the fast profile), wrong profile / version mismatch (plugin missing or host refuses
+to load: check the install profile and the `engines.dsh` range under Compatibility).
 
 **The console logs `GET /api/changes.summary 404`** — **not this plugin's error, and not a host
 bug.**

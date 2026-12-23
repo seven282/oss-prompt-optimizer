@@ -116,7 +116,7 @@ import {
 import { emptyUsage, normalizeLoadedUsage, normalizeRoute, toModelRoute, usageCount, type ModelRoute, type OptimizeStats, type ResolvedRoute, type RunUsage, type UsageLedger } from './optimizer/usage.js'
 import { assertConfigKeys, cloneEvalRun, cloneOptimizeResult, resolveTemplates, senseNeedsBlock, type OptimizeOptions, type OptimizeResult } from './optimizer/results.js'
 export type { ModelRoute, OptimizeStats, RunUsage } from './optimizer/usage.js'
-export type { OptimizeOptions, OptimizeResult } from './optimizer/results.js'
+export type { OptimizeOptions, OptimizeResult, OptimizeStage } from './optimizer/results.js'
 
 export { MaxTokensError } from './llm.js'
 
@@ -181,7 +181,7 @@ export class PromptOptimizerService extends Service {
 
   private readonly config: ConfigType
   /**
-   * The config object the loader resolved, kept by identity: its eight
+   * The config object the loader resolved, kept by identity: its live
    * `volatile()` fields are cosmokit references, and the loader mutates those
    * references in place on a live edit. `liveConfigListener` re-reads them.
    */
@@ -306,7 +306,7 @@ export class PromptOptimizerService extends Service {
   constructor(ctx: Context, config: ConfigType) {
     super(ctx, 'promptOptimizer')
     assertConfigKeys(config)
-    // The eight `LIVE_CONFIG_KEYS` fields are schema-declared `volatile()`: the
+    // The `LIVE_CONFIG_KEYS` fields are schema-declared `volatile()`: the
     // loader hands over cosmokit REFERENCES for them, and a reference is truthy,
     // so reading one as a value would silently invert every `if (this.config.x)`
     // test. Keep the loader's object (its references are updated in place) and
@@ -491,6 +491,20 @@ export class PromptOptimizerService extends Service {
   }
 
   /** Whether context-aware optimization is enabled by config. */
+  /** Whether the ✨ button previews before write-back (live panel switch). */
+  isPreviewBeforeWrite(): boolean {
+    return this.config.previewBeforeWrite === true
+  }
+
+  /** Report a real pipeline stage to the caller's observer, if any. */
+  private reportProgress(options: OptimizeOptions, stage: 'analyzing' | 'generating' | 'validating', attempt = 0): void {
+    try {
+      options.onProgress?.(stage, attempt)
+    } catch {
+      // Observers never affect the pipeline.
+    }
+  }
+
   isContextAware(): boolean {
     return this.config.contextAware
   }
@@ -1623,12 +1637,13 @@ export class PromptOptimizerService extends Service {
     // reaches the model must not inherit the previous run's route.
     this.runRoute = undefined
     this.currentLearning = undefined
+    this.reportProgress(options, 'analyzing')
     try {
       assertInput(rawInput)
     } catch {
       throw new OptimizeError(OptimizeErrorCode.EMPTY_INPUT, 'prompt-optimizer: instruction must be a non-empty string')
     }
-    // 设置面板改动无需在此采纳：八个可编辑字段是 schema-declared `volatile()`，
+    // 设置面板改动无需在此采纳：可编辑字段是 schema-declared `volatile()`，
     // 宿主就地提交后立刻发 `loader/volatile-update`，构造函数里注册的监听器已把
     // 新值写进 `this.config`（live-config.ts）。
     // 方案 B: pass-through only when there is no meaningful NEW conversation
@@ -1969,6 +1984,7 @@ export class PromptOptimizerService extends Service {
     // A run starts here too: clear the previous run's model identity (1.13.0).
     this.runRoute = undefined
     this.currentLearning = undefined
+    this.reportProgress(options, 'analyzing')
     try {
       assertInput(lastOptimized)
     } catch {
@@ -2126,6 +2142,7 @@ export class PromptOptimizerService extends Service {
         )
         break
       }
+      this.reportProgress(options, 'generating', attempt)
       const temperature = Math.min(MAX_TEMPERATURE, baseTemperature + this.config.retryTemperatureStep * attempt)
       const systemUsed = buildSystem(outputLanguage, attempt > 0 ? lastDiagnosis : undefined)
       const resumeLenBefore = resumed.length
@@ -2142,6 +2159,7 @@ export class PromptOptimizerService extends Service {
         const full = resumed.length > 0 ? resumed + prompt : prompt
         // D1 计费：system ＋ 本次新生成部分（续传前缀不计第二次）。
         spentTokens += this.estimateTextTokens(systemUsed) + this.estimateTextTokens(full.slice(resumeLenBefore))
+        this.reportProgress(options, 'validating', attempt)
         const valid = validateOutput(full, this.config.outputStyle, this.config.minSectionChars)
         if (valid) {
           // 纯净性（1.6.3 P0）：结构通过，但输出可能夹带元内容/方法论附录
@@ -2547,15 +2565,13 @@ export class PromptOptimizerService extends Service {
 
   /** Resolve the model route: explicit config pair, else the harness default. */
   private resolveRoute(): ResolvedRoute {
-    const { provider, model } = this.config
-    if (provider !== undefined && model !== undefined) {
-      if (provider.length === 0 || model.length === 0) {
-        throw new OptimizeError(OptimizeErrorCode.NO_MODEL_ROUTE, 'prompt-optimizer: provider and model must be non-empty strings')
-      }
+    const provider = this.config.provider?.trim() ?? ''
+    const model = this.config.model?.trim() ?? ''
+    if (provider.length > 0 && model.length > 0) {
       return { provider, model }
     }
-    if (provider !== undefined || model !== undefined) {
-      throw new OptimizeError(OptimizeErrorCode.NO_MODEL_ROUTE, 'prompt-optimizer: provider and model must be configured together')
+    if (provider.length > 0 || model.length > 0) {
+      throw new OptimizeError(OptimizeErrorCode.NO_MODEL_ROUTE, 'prompt-optimizer: provider and model must be configured together (both empty follows the host default model)')
     }
     const selection = this.ctx.get('agentDefaultModel')?.currentSelection()
     if (selection === undefined) {

@@ -100,7 +100,16 @@ export interface OptimizeOptions {
      * diversity policy) control where the candidates are sampled from.
      */
     selectTemperatures?: readonly number[];
+    /**
+     * Progress observer (batch 3): called at real pipeline stage boundaries —
+     * `analyzing` (profile/parameter resolution), `generating` (a model call
+     * is in flight), `validating` (output gate checks) — with the validation
+     * attempt count. Fire-and-forget: a throwing observer is swallowed.
+     */
+    onProgress?: (stage: OptimizeStage, attempt: number) => void;
 }
+/** Real pipeline stages reported through `OptimizeOptions.onProgress`. */
+export type OptimizeStage = 'analyzing' | 'generating' | 'validating';
 /** The service result: the optimized prompt, or a clear fallback. */
 export interface OptimizeResult {
     /** The optimized prompt on success, the original instruction on failure. */

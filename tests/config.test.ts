@@ -63,8 +63,9 @@ describe('Config schema', () => {
       senseNeeds: false,
       maxInputTokens: 3000,
     })
-    expect(value.provider).toBeUndefined()
-    expect(value.model).toBeUndefined()
+    expect(value.provider).toBe('')
+    expect(value.model).toBe('')
+    expect(value.previewBeforeWrite).toBe(false)
     expect(value.extraInstructions).toBeUndefined()
     expect(value.examples).toEqual([])
     expect(value.metaPromptTemplate).toEqual({})

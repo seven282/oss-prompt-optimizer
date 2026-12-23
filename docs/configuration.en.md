@@ -111,7 +111,9 @@ the hot path is byte-identical to before.
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `provider` / `model` | string | none | Explicit model route; the two must be configured together. When absent the harness default model (`agentDefaultModel`) is used |
+| `provider` / `model` | string | empty | Model source: both empty follows the host default model (`agentDefaultModel`); a pair pins the route; exactly one filled reports `NO_MODEL_ROUTE` at optimize time. Editable in the settings advanced section, with catalog suggestions when the host exposes a model catalog |
+| `previewBeforeWrite` | boolean | `false` | Preview before ✨ write-back (diff / copy / direction re-optimization); off by default keeps direct write-back. The hook path has no preview |
+| `persistState` | boolean | `true` | Whether state is written to `state.json` (contents and retention: see README "Permissions and data"); turning it off takes effect on restart and does not delete the old file |
 
 ## Need sensing
 
@@ -239,13 +241,13 @@ averaged. Candidates are generated concurrently and **only the winner enters the
 the LLM pipeline, so no candidates are produced. To benefit from selection, let the instruction run
 the full pipeline (the default `off`).
 
-An invalid configuration (wrong type, out of range, unknown key, only one of provider/model) fails
-loudly at load.
+An invalid configuration (wrong type, out of range, unknown key) fails loudly at load; only one of
+provider/model filled does not fail at load — it reports `NO_MODEL_ROUTE` at the first optimize.
 
 ## Settings sidebar page (fixed in 1.13.1)
 
-The page at "Settings (bottom left) → Prompt Optimizer" lists **only the eight switches a user has
-to decide on**. Everything else (temperature, budgets, templates, evaluation…) is tuned by default
+The page at "Settings (bottom left) → Prompt Optimizer" lists **eight core switches plus six
+advanced fields**. Everything else (temperature, templates, evaluation…) is tuned by default
 and still lives in `cordis.patch.yml`:
 
 | Field | Type | Default |
@@ -258,6 +260,12 @@ and still lives in `cordis.patch.yml`:
 | `localTemplate` | select | `off` |
 | `autoOptimize` | boolean | `true` |
 | `autoAdapt` | boolean | `true` |
+| `provider` | text | empty (follow host default) |
+| `model` | text | empty (follow host default) |
+| `timeoutMs` | number | `60000` |
+| `contextMaxMessages` | number | `10` |
+| `contextMaxTokens` | number | `800` |
+| `previewBeforeWrite` | boolean | `false` |
 
 **Write contract (0.2.0)**: the page takes this plugin entry's form from `ctx.get('configForms')`
 (`configForms.get('<host entry id>')`, where the entry id and the settings namespace are the same
@@ -273,7 +281,7 @@ instead of rendering inputs that look usable.
 
 **Why the fields must be volatile**: dsh-settings only projects an entry into a form when the schema
 carries a `volatile` node (`volatileForm()` returns `undefined` without one ⇒ `describe()` returns
-an empty array ⇒ the namespace does not appear at all). These eight fields are therefore marked
+an empty array ⇒ the namespace does not appear at all). These fourteen fields are therefore marked
 `.volatile()` in `src/config.ts`, and they **must be read per use** rather than cached as plain
 values at construction time.
 

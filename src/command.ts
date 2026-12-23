@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import { OptimizeError, OptimizeErrorCode, OPTIMIZE_ERROR_TEXT } from './errors.js'
 import { gatherConversationContext, sessionCacheScope, type ContextMessage } from './context.js'
-import { matchScene, renderSceneTemplate } from './meta.js'
+import { detectLanguage, matchScene, renderSceneTemplate } from './meta.js'
 import type { TaskSubtype } from './situation.js'
 import { buildLocalTemplate, localTemplateGate } from './local.js'
 import { formatEvalComparison, formatEvalRun, evalVerdictToken } from './eval.js'
@@ -46,6 +46,37 @@ function sessionContext(
     // Context is best-effort; never fail the command over it.
     return undefined
   }
+}
+
+
+/** Direction presets for preview re-optimization (batch 3, M4). */
+const ITERATE_DIRECTIONS = {
+  concise: { zh: '在不丢失目标、约束与关键信息的前提下，把这份提示词改得更简洁：删冗余、合并重复表述。保留原有结构与语言；若原文含「延伸洞察」附录，保留附录。', en: 'Make this prompt more concise without losing the goal, constraints or key information: cut redundancy and merge repetition. Keep the structure and language; keep any insights appendix.' },
+  detailed: { zh: '把这份提示词改得更详细：补齐隐含的约束、验收标准与边界情况，但不引入原文没有的新目标。保留原有结构与语言；若原文含「延伸洞察」附录，保留附录。', en: 'Make this prompt more detailed: fill in implicit constraints, acceptance criteria and edge cases without adding goals the original does not have. Keep the structure and language; keep any insights appendix.' },
+  technical: { zh: '把这份提示词改得更技术化：术语精确、参数与格式写明、验收可机检，但不改变目标。保留原有结构与语言；若原文含「延伸洞察」附录，保留附录。', en: 'Make this prompt more technical: precise terminology, explicit parameters and formats, machine-checkable acceptance, same goal. Keep the structure and language; keep any insights appendix.' },
+} as const
+
+type IterateDirection = keyof typeof ITERATE_DIRECTIONS
+
+/** One in-flight client run's real pipeline stage (batch 3, M12). */
+interface ClientProgress { stage: string; attempt: number; startedAt: number }
+
+/**
+ * Progress registry for ✨ runs, keyed by the client-generated runId. The
+ * service is a singleton and its stats are global last-run data, so progress
+ * must be per-run or concurrent sessions would read each other's stage.
+ * Entries are dropped when the run settles; a poll after that reads `done`.
+ */
+const clientProgress = new Map<string, ClientProgress>()
+
+/** Machine token prefix for client-protocol successes. */
+function clientSuccess(preview: boolean, text: string): CommandResult {
+  return { kind: 'success', text: `OPTIMIZE_RESULT:PREVIEW=${preview ? 1 : 0}\n${text}` }
+}
+
+/** Machine token prefix for client-protocol failures (error code survives). */
+function clientError(code: string, text: string): CommandResult {
+  return { kind: 'error', text: `OPTIMIZE_ERROR:${code}\n${text}` }
 }
 
 /**
@@ -99,6 +130,82 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
     }
   }
 
+
+  /**
+   * Client protocol (batch 3): `/optimize --client <JSON>` is the ✨ button's
+   * machine channel — preview flag, error codes, iterate directions and real
+   * progress polling all ride it, while hand-typed `/optimize` output stays
+   * exactly as before. Payload: {op, runId, draft?, lastOptimized?, direction?}.
+   */
+  const clientHandler = async (invocation: {
+    agent: unknown
+    rawInput: string
+    signal: AbortSignal
+  }): Promise<CommandResult> => {
+    let payload: { op?: unknown; runId?: unknown; draft?: unknown; lastOptimized?: unknown; direction?: unknown }
+    try {
+      payload = JSON.parse(invocation.rawInput.trim().replace(/^--client\s*/, '')) as typeof payload
+    } catch {
+      return clientError(OptimizeErrorCode.UNKNOWN, 'prompt-optimize: malformed client payload')
+    }
+    const runId = typeof payload.runId === 'string' && payload.runId.length > 0 ? payload.runId : undefined
+    if (payload.op === 'progress') {
+      const entry = runId !== undefined ? clientProgress.get(runId) : undefined
+      return {
+        kind: 'success',
+        text: entry === undefined
+          ? 'OPTIMIZE_PROGRESS:done|0'
+          : `OPTIMIZE_PROGRESS:${entry.stage}|${entry.attempt}`,
+      }
+    }
+    const onProgress = runId === undefined
+      ? undefined
+      : (stage: string, attempt: number): void => {
+          const entry = clientProgress.get(runId)
+          if (entry !== undefined) { entry.stage = stage; entry.attempt = attempt }
+        }
+    if (runId !== undefined) clientProgress.set(runId, { stage: 'analyzing', attempt: 0, startedAt: Date.now() })
+    try {
+      const context = sessionContext(invocation.agent as { session?: unknown }, service)
+      const cacheScope = sessionCacheScope(invocation.agent, 'command')
+      const shared = {
+        signal: invocation.signal,
+        cacheScope,
+        ...(context !== undefined && context.length > 0 ? { context } : {}),
+        ...(onProgress !== undefined ? { onProgress } : {}),
+      }
+      let result
+      if (payload.op === 'iterate') {
+        const last = typeof payload.lastOptimized === 'string' ? payload.lastOptimized : ''
+        const direction = typeof payload.direction === 'string' && payload.direction in ITERATE_DIRECTIONS
+          ? payload.direction as IterateDirection
+          : undefined
+        if (last.trim().length === 0 || direction === undefined) {
+          return clientError(OptimizeErrorCode.EMPTY_INPUT, 'prompt-optimize: iterate needs lastOptimized and a direction')
+        }
+        const lang = detectLanguage(last) === 'en' ? 'en' : 'zh'
+        result = await service.iterate(last, ITERATE_DIRECTIONS[direction][lang], shared)
+      } else if (payload.op === 'optimize') {
+        const draft = typeof payload.draft === 'string' ? payload.draft : ''
+        if (draft.trim().length === 0) {
+          return clientError(OptimizeErrorCode.EMPTY_INPUT, 'prompt-optimize: 请提供要优化的指令')
+        }
+        result = await service.optimize(draft, shared)
+      } else {
+        return clientError(OptimizeErrorCode.UNKNOWN, 'prompt-optimize: unknown client op')
+      }
+      if (result.optimized) return clientSuccess(service.isPreviewBeforeWrite(), result.prompt)
+      return clientError(result.errorCode ?? OptimizeErrorCode.UNKNOWN, result.error ?? 'prompt-optimize: 优化失败')
+    } catch (error) {
+      if (error instanceof OptimizeError) {
+        return clientError(error.code, error.code === OptimizeErrorCode.UNKNOWN && error.message.length > 0 ? error.message : OPTIMIZE_ERROR_TEXT[error.code])
+      }
+      return clientError(OptimizeErrorCode.UNKNOWN, `prompt-optimize: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      if (runId !== undefined) clientProgress.delete(runId)
+    }
+  }
+
   // Unified `/optimize` command with flag-based sub-commands.
   ctx.commands.register({
     name: 'optimize',
@@ -106,6 +213,9 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
     input: { hint: '<指令> | --stats | --status | --select | --feedback | --language auto|中文|英文 | --auto on|off|toggle | --insights | --set-profile balanced|fast' },
     handler: async (invocation): Promise<CommandResult> => {
       const raw = invocation.rawInput.trim()
+
+      // --- Flag: --client (✨ machine protocol, batch 3) ---
+      if (raw.startsWith('--client')) return clientHandler(invocation)
 
       // --- Flag: --stats ---
       if (raw === '--stats' || raw.startsWith('--stats ')) {

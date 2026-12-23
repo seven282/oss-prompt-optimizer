@@ -297,10 +297,19 @@ export interface Config {
      * instruction-is-data guardrail line — violations fail the load loudly.
      */
     metaPromptTemplate?: CustomTemplateSet;
-    /** Optional explicit provider route; provider and model must be set together. */
-    provider?: string;
-    /** Optional explicit model id; provider and model must be set together. */
-    model?: string;
+    /**
+     * Optional pinned provider route; provider and model must be set together.
+     * Empty (the default) follows the host default model selection.
+     */
+    provider: string;
+    /** Optional pinned model id; empty follows the host default selection. */
+    model: string;
+    /**
+     * When true, the ✨ button shows the optimized prompt in a preview card
+     * (diff / copy / direction re-optimize) and only writes it back to the
+     * draft after the user confirms. Default `false` keeps direct write-back.
+     */
+    previewBeforeWrite: boolean;
     /** Stream early-stop: consecutive low-growth chunks threshold (default 16, since 1.4.5). */
     earlyStopTailChunks?: number;
     /** Stream early-stop: single chunk growth threshold considered "tail" (default 24, since 1.4.5). */
@@ -433,7 +442,7 @@ export interface Config {
  * The list mirrors the client's `PO_FIELDS` (the core switches on the plugin's
  * own settings page); `tests/client-apply.test.ts` asserts the two stay aligned.
  */
-export declare const LIVE_CONFIG_KEYS: readonly ["outputStyle", "situationProfileLevel", "contextAware", "cacheEnabled", "optimizationProfile", "localTemplate", "autoOptimize", "autoAdapt"];
+export declare const LIVE_CONFIG_KEYS: readonly ["outputStyle", "situationProfileLevel", "contextAware", "cacheEnabled", "optimizationProfile", "localTemplate", "autoOptimize", "autoAdapt", "provider", "model", "timeoutMs", "contextMaxMessages", "contextMaxTokens", "previewBeforeWrite"];
 /**
  * Loader schema: validates configuration and fills defaults at plugin load.
  * Invalid configuration fails the load loudly (harness convention).
@@ -441,7 +450,7 @@ export declare const LIVE_CONFIG_KEYS: readonly ["outputStyle", "situationProfil
  * ⚠️ Two shapes meet here; the `as unknown as` at the end of the literal is the
  * seam between them, not a silenced mismatch:
  *
- *  - **Runtime** — eight keys carry `volatile()`, so schemastery hands the
+ *  - **Runtime** — the live keys carry `volatile()`, so schemastery hands the
  *    loader cosmokit *references* (`{ get(), [Symbol.for('cosmokit.volatile.write')] }`)
  *    for them rather than values. `adoptLiveConfig()` (`live-config.ts`) reads
  *    those references into a plain `Config` before the plugin ever touches them.
