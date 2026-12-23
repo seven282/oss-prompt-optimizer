@@ -144,12 +144,20 @@ const JUDGE_MAX_TOKENS = 900
 /**
  * What the cache stores: the validated result plus the truncated input and
  * context it was produced from, so the near-miss warm start (阶段 1A) can
- * compare against the current request without re-deriving them.
+ * compare against the current request without re-deriving them. The scope
+ * and route are recorded alongside: a fuzzy candidate is only reusable by a
+ * request with the same `cacheScope`, the same context and the same
+ * provider/model, so one session's (or one route's) result can never seed
+ * another's refinement. The exact-hit path needs none of this — its key
+ * already contains all of it.
  */
 interface CachedOptimize {
   result: OptimizeResult
   input: string
   context?: string
+  cacheScope?: string
+  provider: string
+  model: string
 }
 
 /**
@@ -487,6 +495,15 @@ export class PromptOptimizerService extends Service {
     return this.config.contextAware
   }
 
+  /**
+   * Whether eval session mining is enabled by configuration. The command
+   * layer reads this to refuse `--mine` explicitly instead of letting the
+   * flag look like it worked; `runEval` enforces the same gate itself.
+   */
+  isEvalMineEnabled(): boolean {
+    return this.config.evalMineSessions
+  }
+
   /** The configured context-gathering bounds (messages / tokens). */
   contextConfig(): { maxMessages: number; maxTokens: number } {
     return { maxMessages: this.config.contextMaxMessages, maxTokens: this.config.contextMaxTokens }
@@ -647,13 +664,26 @@ export class PromptOptimizerService extends Service {
    * 阶段 1A 近失配热启动: the best cached validated entry whose instruction
    * matches the current one (identical → score 1; else bigram-Jaccard above
    * `cacheFuzzyThreshold`). The returned entry seeds an `iterate` refinement.
+   *
+   * Isolation: similarity alone never qualifies an entry. Scope, context and
+   * route must all match the current request — otherwise a similar
+   * instruction from another session (whose context the cached result was
+   * shaped by) or another provider/model would silently seed this run.
    */
-  private fuzzyCandidate(input: string): CachedOptimize | undefined {
+  private fuzzyCandidate(
+    input: string,
+    cacheScope: string | undefined,
+    context: string | undefined,
+    route: ResolvedRoute,
+  ): CachedOptimize | undefined {
     if (!this.config.cacheFuzzyMatch) return undefined
     let best: CachedOptimize | undefined
     let bestScore = 0
     for (const [, entry] of this.cache.entries()) {
       if (!entry.result.optimized) continue
+      if (entry.cacheScope !== cacheScope) continue
+      if (entry.context !== context) continue
+      if (entry.provider !== route.provider || entry.model !== route.model) continue
       const score = entry.input === input ? 1 : bigramJaccard(input, entry.input)
       if (score >= this.config.cacheFuzzyThreshold && score > bestScore) {
         bestScore = score
@@ -980,7 +1010,11 @@ export class PromptOptimizerService extends Service {
     const configuredJudgeRoute = this.resolveJudgeRoute(route)
     const judgeRoute = this.config.evalJudge ? configuredJudgeRoute : undefined
     let cases = this.evalCasePool({ all: options.all, maxCases: options.maxCases })
-    const mine = options.mine ?? this.config.evalMineSessions
+    // The config switch is the consent gate, not a default: mining searches
+    // every session on this machine and sends matched snippets to the model,
+    // so `mine: true` (the `--mine` flag) can never enable it on its own.
+    // With the switch on, a run mines unless the caller opts out explicitly.
+    const mine = this.config.evalMineSessions && options.mine !== false
     if (mine) {
       const engine = this.ctx.get('sessionQuery') as SessionSearchLike | undefined
       const mined = await mineSessionInstructions(engine, {
@@ -1723,10 +1757,11 @@ export class PromptOptimizerService extends Service {
     }
     // 阶段 1A 近失配热启动: an exact miss (or an `enrich` bypass) with a
     // same/similar cached instruction seeds an `iterate` refinement — the old
-    // result is adapted to the NEW input/context instead of starting from
-    // scratch. The iterate call caches its own (exact) result.
-    if (this.config.cacheEnabled && !options.enrich && cacheKey !== undefined) {
-      const warm = this.fuzzyCandidate(input)
+    // result is adapted to the NEW input instead of starting from scratch.
+    // The candidate must share this request's scope, context and route (see
+    // `fuzzyCandidate`); the iterate call caches its own (exact) result.
+    if (this.config.cacheEnabled && !options.enrich && cacheKey !== undefined && preResolvedRoute !== undefined) {
+      const warm = this.fuzzyCandidate(input, options.cacheScope, options.context, preResolvedRoute)
       if (warm !== undefined) {
         return this.iterate(warm.result.prompt, rawInput, {
           signal: options.signal,
@@ -1780,8 +1815,15 @@ export class PromptOptimizerService extends Service {
     // The explicit selection path caches its own winner (the per-candidate
     // runs must not each write the shared entry); the single-candidate path
     // caches here as it always has.
-    if (selection === undefined && result.optimized && cacheKey !== undefined) {
-      this.cache.set(cacheKey, { result: cloneOptimizeResult(result), input, context: options.context })
+    if (selection === undefined && result.optimized && cacheKey !== undefined && preResolvedRoute !== undefined) {
+      this.cache.set(cacheKey, {
+        result: cloneOptimizeResult(result),
+        input,
+        context: options.context,
+        cacheScope: options.cacheScope,
+        provider: preResolvedRoute.provider,
+        model: preResolvedRoute.model,
+      })
     }
     this.emitCompleted('optimize', rawInput, result, Date.now() - startedAt, options.sessionId)
     return result
@@ -1905,7 +1947,14 @@ export class PromptOptimizerService extends Service {
     this.lastSelection = summary
     const withSelection: OptimizeResult = { ...result, selection: summary }
     if (withSelection.optimized && cacheKey !== undefined) {
-      this.cache.set(cacheKey, { result: cloneOptimizeResult(withSelection), input, context: options.context })
+      this.cache.set(cacheKey, {
+        result: cloneOptimizeResult(withSelection),
+        input,
+        context: options.context,
+        cacheScope: options.cacheScope,
+        provider: route.provider,
+        model: route.model,
+      })
     }
     return { result: withSelection, summary }
   }
@@ -1990,8 +2039,15 @@ export class PromptOptimizerService extends Service {
       compactTier,
       { temperature: effectiveIter.temperature, profile: effectiveIter.profile },
     )
-    if (result.optimized && cacheKey !== undefined) {
-      this.cache.set(cacheKey, { result: cloneOptimizeResult(result), input: `${last}\u0000${next}`, context: options.context })
+    if (result.optimized && cacheKey !== undefined && preResolvedRoute !== undefined) {
+      this.cache.set(cacheKey, {
+        result: cloneOptimizeResult(result),
+        input: `${last}\u0000${next}`,
+        context: options.context,
+        cacheScope: options.cacheScope,
+        provider: preResolvedRoute.provider,
+        model: preResolvedRoute.model,
+      })
     }
     this.emitCompleted('iterate', lastOptimized, result, Date.now() - startedAt, options.sessionId)
     return result

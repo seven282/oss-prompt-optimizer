@@ -11,6 +11,17 @@ export interface ContextMessage {
         text?: string;
     }[] | string;
 }
+/**
+ * Cache scope for one internal caller (hook / command / tool): the receiving
+ * session when the host exposes its id on the agent, else the caller's fixed
+ * domain. The agent shape is duck-typed — `agent.session.id`,
+ * `agent.session.sessionId`, then `agent.sessionId` — because the session API
+ * is not part of this package's typed surface; any other shape falls back
+ * rather than throwing. Fuzzy cache reuse is confined to one scope, so a
+ * fixed domain still isolates by context and route, it just cannot separate
+ * two sessions of the same caller.
+ */
+export declare function sessionCacheScope(agent: unknown, fallback: string): string;
 /** Concatenated text of one message's text blocks (or the raw string). */
 export declare function contextMessageText(message: ContextMessage): string;
 /** Options for {@link gatherConversationContext}. */

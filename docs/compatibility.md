@@ -118,6 +118,11 @@ prompt-optimizer: host compat DEGRADED (defineTool=MISSING …) — defineTool: 
 
 新增/退役一档的判据：**E3 真的装上并起得来**才算 `compatible`，只跑通 typecheck 不算。
 
+宿主 Node 要求随版本走（`npm view @deepseek-ai/dsh@<版本> engines`）：`0.2.0-rc.2` /
+`0.2.1-rc.3` 未声明，`0.2.2-*` 为 `>=24.9.0`，`0.3.0-rc.4` 为 `^24.22.3 || >=26.13.1`。
+CI `compat-matrix` 每档按此配 Node（前两档 22、其余 24）；插件自身 `engines.node >=22`
+是上架契约下限，不随宿主抬高——抬高会让仍声明兼容的旧宿主装不上。
+
 ## 六、升级 dsh 后怎么验证
 
 ```sh

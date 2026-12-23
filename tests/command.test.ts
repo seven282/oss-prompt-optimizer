@@ -202,10 +202,11 @@ describe('/optimize command context awareness', () => {
     const handler = commands.find((c) => c.name === 'optimize')!
     const inv = invocation('帮我写周报')
     inv.agent = {
-      session: { deriveMessages: () => sessionMessages(['第一轮：明确需求', '第二轮：预算 5 万']) },
+      session: { id: 'sess-7', deriveMessages: () => sessionMessages(['第一轮：明确需求', '第二轮：预算 5 万']) },
     }
     const result = await handler.handler(inv)
     expect(result).toMatchObject({ kind: 'success', text: FOUR_SECTIONS })
+    expect(captured[0]!.options?.cacheScope).toBe('session:sess-7')
     expect(captured[0]!.options?.context).toContain('第一轮：明确需求')
     // The command's own record (the last message) is dropped from the context.
     expect(captured[0]!.options?.context).not.toContain('帮我写周报')
@@ -232,7 +233,7 @@ describe('/optimize command context awareness', () => {
     // agent without a session: the command still succeeds without context.
     const result = await handler.handler(invocation('帮我写周报'))
     expect(result).toMatchObject({ kind: 'success', text: FOUR_SECTIONS })
-    expect(optimize).toHaveBeenCalledWith('帮我写周报', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(optimize).toHaveBeenCalledWith('帮我写周报', expect.objectContaining({ signal: expect.any(AbortSignal), cacheScope: 'command' }))
   })
 })
 
@@ -675,7 +676,10 @@ describe('/optimize-eval branch matrix', () => {
   })
 
   it('returns a success result for a passing run and an error result for a regression', async () => {
-    const { commands, service } = makeService(() => textStream(FOUR_SECTIONS))
+    const { commands, service } = makeService(
+      () => textStream(FOUR_SECTIONS),
+      { ...DEFAULT_CONFIG, evalMineSessions: true },
+    )
     const handler = evalCommand(commands)
     const spy = vi.spyOn(service, 'runEval')
     spy.mockResolvedValueOnce({ run: evalRunFixture(), comparison: comparisonFixture() })
@@ -691,6 +695,24 @@ describe('/optimize-eval branch matrix', () => {
     const regress = await handler(invocation('run')) as { kind: string; text: string }
     expect(regress.kind).toBe('error')
     expect(regress.text).toContain('VERDICT:REGRESS')
+  })
+
+  it('refuses --mine when evalMineSessions is off, without starting a run', async () => {
+    const { commands, service } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = evalCommand(commands)
+    const spy = vi.spyOn(service, 'runEval')
+    const refused = await handler(invocation('run --mine')) as { kind: string; text: string }
+    expect(refused.kind).toBe('error')
+    expect(refused.text).toContain('evalMineSessions: true')
+    expect(refused.text).toContain('全部会话')
+    expect(spy).not.toHaveBeenCalled()
+
+    service.setMetaPromptLanguage('en')
+    const refusedEn = await handler(invocation('run --mine')) as { kind: string; text: string }
+    expect(refusedEn.kind).toBe('error')
+    expect(refusedEn.text).toContain('evalMineSessions: true')
+    expect(refusedEn.text).toContain('every session')
+    expect(spy).not.toHaveBeenCalled()
   })
 
   it('maps a run failure to the stable text and keeps UNKNOWN messages verbatim', async () => {

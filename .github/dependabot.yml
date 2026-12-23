@@ -5,8 +5,28 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # Host packages are excluded from the routine group: a dsh/cordis/
+      # schemastery bump is a host migration, not a routine update. It must
+      # land as its own PR so the compat matrix (E3 per claimed release),
+      # the engines/dshReleases declaration and docs/compatibility.md are
+      # re-verified together instead of riding along with unrelated bumps.
       minor-and-patch:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "@deepseek-ai/dsh-*"
+          - "@deepseek-ai/cordis"
+          - "@deepseek-ai/schemastery"
         update-types:
+          - minor
+          - patch
+      host-migration:
+        patterns:
+          - "@deepseek-ai/dsh-*"
+          - "@deepseek-ai/cordis"
+          - "@deepseek-ai/schemastery"
+        update-types:
+          - major
           - minor
           - patch
   - package-ecosystem: github-actions

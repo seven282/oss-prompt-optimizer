@@ -1262,18 +1262,69 @@ describe('PromptOptimizerService cache (ADR-008)', () => {
     expect(state.streamCalls).toHaveLength(1)
   })
 
-  it('warm-starts from the cached result when only the context changes (阶段 1A)', async () => {
+  it('does not warm-start across contexts (阶段 1A isolation)', async () => {
     const state = makeCtx([textStream(FOUR_SECTIONS), textStream(FOUR_SECTIONS)])
     const service = makeService(state)
     const first = await service.optimize('写周报', { context: '第一轮：预算 5 万' })
     expect(first.optimized).toBe(true)
-    // Same instruction, new context: exact miss → near-miss warm start runs an
-    // iterate refinement (one call) instead of a full re-optimization.
+    // Same instruction, new context: the cached result was shaped by the old
+    // context, so it must not seed this run — a full re-optimization runs
+    // instead of an iterate refinement framed around the previous result.
     const second = await service.optimize('写周报', { context: '第二轮：预算改为 20 万' })
     expect(second.optimized).toBe(true)
     expect(state.streamCalls).toHaveLength(2)
     const system = state.streamCalls[1].system ?? ''
     expect(system).toContain('第二轮：预算改为 20 万')
+    expect(system).not.toContain('上次优化结果')
+  })
+
+  it('warm-starts for a similar instruction under the same context and scope', async () => {
+    const state = makeCtx([textStream(FOUR_SECTIONS), textStream(FOUR_SECTIONS)])
+    const service = makeService(state, { ...DEFAULT_CONFIG, cacheFuzzyThreshold: 0.4 })
+    await service.optimize('帮我写一份周报', { context: '第一轮：预算 5 万', cacheScope: 'session:a' })
+    const second = await service.optimize('帮我写一份月报', { context: '第一轮：预算 5 万', cacheScope: 'session:a' })
+    expect(second.optimized).toBe(true)
+    expect(state.streamCalls).toHaveLength(2)
+    expect(state.streamCalls[1].system ?? '').toContain('上次')
+  })
+
+  it('does not warm-start across cache scopes (session isolation)', async () => {
+    const state = makeCtx([textStream(FOUR_SECTIONS), textStream(FOUR_SECTIONS), textStream(FOUR_SECTIONS)])
+    const service = makeService(state, { ...DEFAULT_CONFIG, cacheFuzzyThreshold: 0.4 })
+    await service.optimize('帮我写一份周报', { cacheScope: 'session:a' })
+    // Similar instruction, different session: similarity alone must not
+    // reuse the other session's result as a warm start.
+    const other = await service.optimize('帮我写一份月报', { cacheScope: 'session:b' })
+    expect(other.optimized).toBe(true)
+    expect(state.streamCalls[1].system ?? '').not.toContain('上次优化结果')
+    // Same scope as the first entry: the warm start is available again.
+    const same = await service.optimize('帮我写一份季报', { cacheScope: 'session:a' })
+    expect(same.optimized).toBe(true)
+    expect(state.streamCalls[2].system ?? '').toContain('上次')
+  })
+
+  it('does not warm-start across provider/model routes', async () => {
+    const state = makeCtx(() => textStream(FOUR_SECTIONS))
+    const service = makeService(state, {
+      ...DEFAULT_CONFIG,
+      provider: undefined,
+      model: undefined,
+      cacheFuzzyThreshold: 0.4,
+    })
+    state.selection = { provider: 'p1', model: 'm1' }
+    await service.optimize('帮我写一份周报')
+    // Provider changes: the p1 result must not seed a p2 run.
+    state.selection = { provider: 'p2', model: 'm1' }
+    await service.optimize('帮我写一份月报')
+    expect(state.streamCalls[1].system ?? '').not.toContain('上次优化结果')
+    // Model changes under the original provider: still no reuse.
+    state.selection = { provider: 'p1', model: 'm2' }
+    await service.optimize('帮我写一份季报')
+    expect(state.streamCalls[2].system ?? '').not.toContain('上次优化结果')
+    // Back on the original route: its own entry warm-starts again.
+    state.selection = { provider: 'p1', model: 'm1' }
+    await service.optimize('帮我写一份年报')
+    expect(state.streamCalls[3].system ?? '').toContain('上次')
   })
 
   it('warm-starts for a similar instruction (阶段 1A)', async () => {
@@ -1620,10 +1671,32 @@ describe('PromptOptimizerService.runEval (1.11.0)', () => {
     const originalGet = withQuery.get
     withQuery.get = (key: string) => (key === 'sessionQuery' ? engine : originalGet(key))
     const service = makeService(state, { ...DEFAULT_CONFIG, evalJudge: false, evalMineSessions: true, evalMineLimit: 1 })
-    const { run } = await service.runEval({ mine: true })
+    // No flag: with the config opt-in on, a run mines by default.
+    const { run } = await service.runEval({})
     expect(run.mined).toBe(true)
     expect(run.results.some((result) => result.id === 'mined-1')).toBe(true)
     expect(JSON.stringify(run)).not.toContain('季度复盘')
+  })
+
+  it('never mines when evalMineSessions is off, even when asked (mine: true)', async () => {
+    const state = makeCtx(goodOutput)
+    let searches = 0
+    const engine = {
+      searchSessions: async () => {
+        searches++
+        return { items: [{ bestMatch: { snippet: '帮我整理一份季度复盘，覆盖三条业务线的进展与风险' } }] }
+      },
+    }
+    const withQuery = state.ctx as { get: (key: string) => unknown }
+    const originalGet = withQuery.get
+    withQuery.get = (key: string) => (key === 'sessionQuery' ? engine : originalGet(key))
+    const service = makeService(state, { ...DEFAULT_CONFIG, evalJudge: false, evalMineSessions: false, evalMineLimit: 1 })
+    expect(service.isEvalMineEnabled()).toBe(false)
+    const { run } = await service.runEval({ mine: true })
+    expect(run.mined).toBe(false)
+    expect(run.results.some((result) => result.id === 'mined-1')).toBe(false)
+    // The search engine was never even consulted.
+    expect(searches).toBe(0)
   })
 
   it('reports the run in /optimize --status once one exists', async () => {

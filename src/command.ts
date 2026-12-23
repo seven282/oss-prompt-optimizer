@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import { OptimizeError, OptimizeErrorCode, OPTIMIZE_ERROR_TEXT } from './errors.js'
-import { gatherConversationContext, type ContextMessage } from './context.js'
+import { gatherConversationContext, sessionCacheScope, type ContextMessage } from './context.js'
 import { matchScene, renderSceneTemplate } from './meta.js'
 import type { TaskSubtype } from './situation.js'
 import { buildLocalTemplate, localTemplateGate } from './local.js'
@@ -81,6 +81,7 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
       const result = await service.optimize(text, {
         signal: invocation.signal,
         senseNeeds,
+        cacheScope: sessionCacheScope(invocation.agent, 'command'),
         ...(context !== undefined && context.length > 0 ? { context } : {}),
       })
       if (result.optimized) return { kind: 'success', text: result.prompt }
@@ -331,6 +332,18 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
       // --- run ---
       const all = rest.includes('--all')
       const mine = rest.includes('--mine')
+      // `--mine` cannot bypass the config opt-in: mining searches every
+      // session on this machine and sends the snippets to the model, so the
+      // deployment-level switch (`evalMineSessions`) is the consent gate and
+      // the flag only asks. Refuse loudly instead of silently not mining.
+      if (mine && !service.isEvalMineEnabled()) {
+        return {
+          kind: 'error',
+          text: lang === 'zh'
+            ? 'prompt-optimize: --mine 未生效——会话挖掘需先在配置中开启 evalMineSessions: true（开启后无旗标也会挖掘）。挖掘会检索本机全部会话，命中的指令片段会作为评测样本送模型。'
+            : 'prompt-optimize: --mine has no effect — session mining must first be enabled with evalMineSessions: true in config (once enabled, runs mine even without the flag). Mining searches every session on this machine and sends the matched instruction snippets to the model as eval cases.',
+        }
+      }
       const label = rest.find((token) => !token.startsWith('--'))
       try {
         const { run, comparison } = await service.runEval({

@@ -23,6 +23,27 @@ export interface ContextMessage {
   content: readonly { type: string; text?: string }[] | string
 }
 
+/**
+ * Cache scope for one internal caller (hook / command / tool): the receiving
+ * session when the host exposes its id on the agent, else the caller's fixed
+ * domain. The agent shape is duck-typed — `agent.session.id`,
+ * `agent.session.sessionId`, then `agent.sessionId` — because the session API
+ * is not part of this package's typed surface; any other shape falls back
+ * rather than throwing. Fuzzy cache reuse is confined to one scope, so a
+ * fixed domain still isolates by context and route, it just cannot separate
+ * two sessions of the same caller.
+ */
+export function sessionCacheScope(agent: unknown, fallback: string): string {
+  const record = (value: unknown): Record<string, unknown> | undefined =>
+    typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined
+  const agentRecord = record(agent)
+  const session = record(agentRecord?.session)
+  for (const candidate of [session?.id, session?.sessionId, agentRecord?.sessionId]) {
+    if (typeof candidate === 'string' && candidate.length > 0) return `session:${candidate}`
+  }
+  return fallback
+}
+
 /** Concatenated text of one message's text blocks (or the raw string). */
 export function contextMessageText(message: ContextMessage): string {
   const content = message.content

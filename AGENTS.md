@@ -22,16 +22,21 @@ pnpm e4               # 设置面真浏览器验收：换证 → 字段渲染 �
 pnpm check:docs       # 文档门禁：每个语言对的标题层级与互链、相对链接、脚本名、术语、行宽（提示级）
 ```
 
-- CI（`.github/workflows/ci.yml`）：`permissions: contents: read` + `concurrency` 取消旧 run；
-  主 job（ubuntu，timeout 15min）= `pnpm install --frozen-lockfile` → `pnpm typecheck`
-
 - 单测单文件：`pnpm exec vitest run tests/meta.test.ts`。**测试文件全清单与逐文件用例数不在此处硬编码**
   （会过期）——权威来源是 `docs/vault/50-Testing/测试覆盖清单.md`，由 `node scripts/check-testcounts.mjs`
   双向校验（漏列/多列都报错）。改测试后必须同步该表。
-- CI（`.github/workflows/ci.yml`）：`permissions: contents: read` + `concurrency` 取消旧 run。
+- CI（`.github/workflows/ci.yml`）：`permissions: contents: read` + `concurrency`（PR 取消旧 run，
+  **main 永不取消**——compat 证据不能被取消掉）；全部 action pin 完整 SHA（node24 运行时版本），
+  checkout 一律 `persist-credentials: false`。
   主 job（ubuntu，15min）= install → typecheck → **test:coverage（覆盖率门禁，四维 ≥95%）** → build → preflight（offline）；
+  `compat-matrix`：PR 只跑最新一档（`0.3.0-rc.4`，Node 24），main/dispatch 跑 `dshReleases` 全部五档
+  （每档 Node 按宿主 engines：前两档 22、其余 24），矩阵与 `package.json` 的单一事实源由
+  `tests/ci-compat-contract.test.ts` 守着；E3 证据缺失即红（`if-no-files-found: error`），
+  每档另存实际解析的宿主依赖树（`npm ls --json` artifact）。
   `windows-test` job 只跑 typecheck + test（覆盖率门禁只在 Linux 上跑一次：阈值是全局数字，两个平台重复测量只会制造抖动；历史上两次真机事故都是 Windows 特有）；
-  `audit` job **advisory**（`continue-on-error`，不阻断）。node 22 / pnpm 12（`packageManager` 已钉）。
+  `audit` job 对**发现漏洞** advisory（warning 注解），对**基础设施失败**（pnpm 缺失/网络/输出不可解析）阻断。
+  主 job node 22 / pnpm 12（`packageManager` 已钉）。Dependabot：宿主包（`@deepseek-ai/dsh-*` /
+  `cordis` / `schemastery`）不进 minor-and-patch 组，单设 `host-migration` 组。
 - **项目没有 linter**：devDeps 无 biome/eslint，`scripts` 无 lint。编辑器里的 biome `organizeImports`
   提示是**已知且接受**的既有噪音——不要"顺手修复"，也不要引入 lint 工具。客户端 `client/*.js`
   的静态检查由 `tsconfig.client.json`（`checkJs`，非 strict）承担，不要因此引入 linter。
@@ -89,8 +94,8 @@ P1–P11 各自证明什么、每步的反向控制，见 `docs/compatibility.md
   `/optimize` 等命令，服务端返回机器可读 token（如 `AUTO_OPTIMIZE:ON/OFF`）供客户端映射。**不要引入新的客户端直连通道。**
 - **输出形态默认 `plain`**：无标题纯文本、最省 token，`examples` 不注入。`sections` 四段保留为优化时的内部参考框架；
   `examples` 对 sections 直接注入、对 RTG 折叠为三要素后注入；`skipIfAlreadyOptimized` 同时识别四段与 RTG 形态（含中文标题变体）。
-- **角色文档语言**：`metaPromptLanguage` 默认 `'auto'`（按指令语言自动检测）；运行时 `/optimize --language` 会话级覆盖，
-  重启回落。检测结果单次调用内贯穿，与 `outputLanguage` 独立。
+- **角色文档语言**：`metaPromptLanguage` 默认 `'auto'`（按指令语言自动检测）；运行时 `/optimize --language`
+  是**全局覆盖**（影响所有会话，`--auto` / `--set-*` 同），重启回落。检测结果单次调用内贯穿，与 `outputLanguage` 独立。
 - **择优与本地模板路径互斥**：`localTemplate: on|hybrid` 在 LLM 管线之前就 return，因此不产生候选。要吃到择优收益
   必须让指令走完整管线（即默认的 `off`）。`evalJudge` 与 `selectJudge` 是两颗独立开关，改一个不要顺手改另一个。
 - 所有注册（工具 / systemPrompt 段落 / 钩子 / 命令 / 设置项）均为 effect 作用域，卸载自动清理。

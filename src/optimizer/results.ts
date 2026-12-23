@@ -120,8 +120,10 @@ export interface OptimizeOptions {
   context?: string
   /**
    * Optional cache-namespace scope (e.g. a session id). Included in the cache
-   * key so cache hits never cross scopes. Absent → a global cache namespace
-   * (the key already contains the full request, so identical requests share).
+   * key so exact hits never cross scopes, and recorded on the entry so the
+   * fuzzy warm start only reuses results from the same scope (and the same
+   * context and provider/model). Absent → a global cache namespace (the key
+   * already contains the full request, so identical requests share).
    */
   cacheScope?: string
   /**

@@ -35,8 +35,19 @@ The npm package and repository are named `oss-prompt-optimizer`; inside the harn
 ## Quick start
 
 ```sh
+# web profile
 dsh plugin --profile web add oss-prompt-optimizer
+# pinned install (replace with the version you want)
+dsh plugin --profile web add oss-prompt-optimizer@1.13.4
+# uninstall
+dsh plugin --profile web remove oss-prompt-optimizer
 ```
+
+On the **desktop app**, install from the **Plugins page** by searching for
+`oss-prompt-optimizer` (the desktop profile name is not published — do not guess one by
+renaming the web command); uninstall from the same page. Settings live under Settings
+(bottom left) → Prompt Optimizer in the sidebar; since dsh 0.3 the plugin's entry on the
+**Plugins page** also leads to its settings.
 
 Restart the harness (`dsh web`) after installing or removing the plugin so the bundle layer
 takes effect. Then pick any entry point:
@@ -168,10 +179,14 @@ Flags for `/optimize`:
 | `--feedback` | Host feedback counts and the temperature bias |
 | `--insights` | This session's learning insights (task-type distribution, preferred configs, success rate) |
 
-`--language`, `--auto` and `--set-*` are **session-scoped overrides that fall back on restart**.
+`--language`, `--auto` and `--set-*` are **global overrides**: they apply to every session
+(not just the current one) and fall back to the configured values on restart.
 
 `/optimize-eval` subcommands: `run [label] [--all] [--mine]` (8 core cases by default),
-`baseline [label]`, `show`, `list`, `rubric`, `cases`.
+`baseline [label]`, `show`, `list`, `rubric`, `cases`. `--mine` only takes effect when
+`evalMineSessions: true` is set in config (once enabled, runs mine even without the flag);
+mining searches **every session on this machine** and sends the matched instruction
+snippets **to the model** as eval cases, in memory only — never written to disk.
 Typical use: `run` plus `baseline` before touching a template or the pipeline, then `run` again
 afterwards and let the trailing `DELTA` show the change really was an improvement.
 
@@ -244,7 +259,7 @@ Declared per release in the manifest (`engines` + `dsh.compatibility`):
 
 | Item | Value |
 |---|---|
-| Node.js | `>=22` |
+| Node.js | `>=22` (the plugin's own floor; the host requires more: dsh 0.2.2+ needs Node `>=24.9.0`, 0.3 needs `^24.22.3 \|\| >=26.13.1`) |
 | DSH range | `^0.2.0-rc.2 \|\| ^0.2.1-rc.3 \|\| ^0.2.2-rc.1 \|\| ^0.3.0-rc.4` |
 | Verified releases | `0.2.0-rc.2`, `0.2.1-rc.3`, `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.4` (desktop runtime is also proven by P9) |
 
