@@ -172,7 +172,7 @@ dsh plugin --profile web remove oss-prompt-optimizer
 
 > **插件的任何内部缺陷都不得阻止 `dsh web` 启动。**
 
-dsh 的域包仍在 `0.1.x-rc` 阶段，导出会被搬迁或改名，所以有两条硬规则：
+dsh 的域包仍在 `0.2.x` / `0.3.x` 的 rc 阶段，导出会被搬迁或改名，所以有三条硬规则：
 
 - **R1** — `src/**` 只允许静态 import `@deepseek-ai/cordis` 与本包 `dependencies` 里的包；其余宿主包一律经 `src/compat/loader.ts`
   同步懒加载（失败返回 `null`，永不抛错）。
@@ -206,11 +206,14 @@ manifest 里以 `engines` + `dsh.compatibility` 逐版本声明：
 ## 开发
 
 ```sh
-pnpm install --store-dir .pnpm-store --cache-dir .pnpm-cache   # 沙箱内安装
-pnpm run typecheck    # tsc --noEmit
+pnpm install --frozen-lockfile   # 按 lockfile 安装（沙箱内加 --store-dir .pnpm-store --cache-dir .pnpm-cache）
+pnpm run typecheck    # tsc --noEmit（src/tests）+ 客户端 client/*.js 检查（tsconfig.client.json）
 pnpm test             # vitest（mock llm，不依赖真实密钥）
-pnpm run build        # tsc -p tsconfig.build.json → lib/
-pnpm preflight        # 门禁 P1–P10；加 --browser-e2e 追加 P11（真浏览器，沙箱外跑）
+pnpm test:coverage    # 覆盖率门禁：src 四维 ≥95% + 每文件下限，client 单设 ratchet 下限
+pnpm run build        # tsc -p tsconfig.build.json + copy-client（client.js → lib/client.js）
+pnpm check:docs --strict   # 文档门禁（CI 阻断；preflight 内 P12 为提示级）
+pnpm check:format     # 零依赖格式检查（尾随空白 / 末尾换行 / tab 缩进）
+pnpm preflight        # 门禁 P1–P12；P11 需 --browser-e2e（真浏览器，沙箱外跑）
 pnpm e3               # 一次性 Profile 验收：安装 → 启动 → 卸载（沙箱外跑）
 pnpm e4               # 设置面真浏览器验收：换证 → 字段渲染 → 写盘（沙箱外跑）
 ```

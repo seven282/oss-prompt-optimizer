@@ -1,6 +1,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
+import { Script } from 'node:vm'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
@@ -76,7 +77,20 @@ function loadClientHalf(reactModule?: Record<string, unknown>): ClientPluginModu
       },
     },
   }
-  new Function('window', source)(fakeWindow)
+  // vm.Script with the real filename, not `new Function`: V8 coverage
+  // attributes execution to the script's filename, so this is what puts
+  // client/client.js inside the coverage denominator for real (it read 0%
+  // under `new Function`). Same realm via runInThisContext, so timers and
+  // other globals the factory later touches stay the host's.
+  const globals = globalThis as { window?: unknown }
+  const previousWindow = globals.window
+  globals.window = fakeWindow
+  try {
+    new Script(source, { filename: clientPath }).runInThisContext()
+  } finally {
+    if (previousWindow === undefined) delete globals.window
+    else globals.window = previousWindow
+  }
   if (captured.length !== 1) {
     throw new Error(`expected exactly one ModuleLoader entry, captured ${captured.length}`)
   }

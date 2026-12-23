@@ -8,6 +8,37 @@
 - 版本号遵循十进制进位：末尾 +1，满 10 向前进位（`1.3.9` + 1 = `1.4.0`），**不会出现尾位 ≥ 10**。
 - 已发布的历史条目**不再改写**；本条约定适用于新条目。
 
+## [1.13.6] - 2026-12-23
+
+**门禁批次：覆盖率口径说清、文档漂移可机检阻断、CI 矩阵补齐。** 无运行时行为变化。
+
+### Changed
+
+- **覆盖率口径（M8）**：分母明示为 `src/**/*.ts` + `client/client.js`。`src/` 四维
+  ≥95% 不变（glob 阈值），另加每文件下限（S90/B80/F85/L95，取实测最低档之下的
+  ratchet）；`client.js` 不混进 95——它实测约 S58.9/B48.3/F62.5/L58.1
+  （设置页渲染路径假宿主驱动不到），单设向下取整的 ratchet 下限 S58/B48/F62/L58，
+  回退即红。客户端测试改用 `vm.Script` 带真实文件名加载，V8 覆盖率才归属得到它
+  （此前读作 0%）；新增入口公共面测试，两个 barrel 文件不再以 0% 躺在聚合数之下。
+  未覆盖清单产出 `coverage/uncovered.md` 并进 CI job summary。
+- **文档门禁（M9）**：`check:docs` 新增 `--strict`（有问题 exit 1）并进 CI 阻断，
+  preflight P12 保持提示级；新增单一事实源校验（`engines.dsh` 与
+  `dsh.compatibility.dsh` 同值、README/AGENTS 范围文案逐字一致、兼容文档列全
+  `dshReleases`、`version` 与 CHANGELOG 最新条目一致）。修正已漂移文案：门禁数
+  统一 P1–P12、宿主阶段改述为 0.2.x/0.3.x rc、双语统一「三条硬规则」、
+  README 开发段补覆盖率/client 检查/copy-client 与 `--frozen-lockfile`。
+- **CI 矩阵（M11）**：`build-test` 加 Node 24 档（覆盖率/文档/格式门禁只在
+  Node 22 档跑，24 档跑 typecheck+test+build+preflight）；`windows-test` 加
+  build + `lib/` 漂移检查（`.gitattributes` 已全树钉 `eol=lf`，无 CRLF 假漂移）；
+  `@types/node` 由 ^24 对齐最低运行时 ^22（lockfile 同步，typecheck 通过）。
+- **发布清单（M17）**：CONTRIBUTING 新增发布清单节（升版/CHANGELOG/lib 同笔/
+  tag/npm/STORE 固定 Commit/兼容加档与矩阵同步），其中一致性项由
+  `check:docs --strict` 机检。
+- **格式与顺序（M18）**：仓库无 linter 且不引入；新增零依赖
+  `scripts/check-format.mjs`（尾随空白/末尾换行/tab 缩进，全仓实测仅
+  `src/meta.ts` 缺末尾换行，已修）并进 CI。CI 新增每周 schedule，仅跑
+  `vitest --sequence.shuffle` 抓顺序依赖，其余 job 在 schedule 时跳过。
+
 ## [1.13.5] - 2026-12-23
 
 **隔离与门禁批次：模糊缓存不再跨会话复用，`--mine` 回到配置总闸，CI 证据不再能被取消或缺失。**

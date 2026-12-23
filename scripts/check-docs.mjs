@@ -10,9 +10,10 @@
  * links resolve; every `pnpm <script>` in a tracked doc exists in package.json;
  * retired names; line budgets; no inline version markers in feature prose.
  *
- * Advisory by design: preflight reports WARN, not FAIL — docs cannot keep
- * `dsh web` from booting, so they are not on the blocking path.
- * Usage: node scripts/check-docs.mjs [--json <path>] @module check-docs
+ * Advisory inside preflight (P12 reports WARN, not FAIL — docs cannot keep
+ * `dsh web` from booting), but blocking in CI: `pnpm check:docs --strict`
+ * exits 1 on any issue, so machine-checkable drift cannot merge.
+ * Usage: node scripts/check-docs.mjs [--strict] [--json <path>] @module check-docs
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -21,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
+const strict = argv.includes('--strict')
 const jsonFlag = argv.indexOf('--json')
 const jsonPath = jsonFlag === -1 ? null : (argv[jsonFlag + 1] ?? null)
 
@@ -86,6 +88,13 @@ const BANNED = [
   ['PERSIST_EPISODE_MAX', 'renamed to PERSIST_MAX_EPISODES'],
   ['PERSIST_EVAL_RUN_MAX', 'renamed to PERSIST_MAX_EVAL_RUNS'],
   ['FEEDBACK_SESSION_MAX', 'renamed to FEEDBACK_MAX_SESSIONS'],
+  // Drifted facts, each caught in review after it had already shipped in
+  // prose: the gate range grew to P12, the host left 0.1.x-rc, and the
+  // compatibility rules are three (R1/R2/R2b) in both languages.
+  ['P1–P10', 'preflight gates are P1–P12 (P11 opt-in browser, P12 docs)'],
+  ['P1–P11', 'preflight gates are P1–P12 (P11 opt-in browser, P12 docs)'],
+  ['0.1.x-rc', 'declared host range starts at 0.2.0-rc.2; do not describe the host as 0.1.x-rc'],
+  ['两条硬规则', 'compatibility rules are three: R1 / R2 / R2b (en: three rules)'],
 ]
 
 const issues = []
@@ -208,6 +217,40 @@ function checkInlineVersions() {
   }
 }
 
+/** 7. Single source of truth: manifest facts restated in prose must match. */
+function checkSingleSource() {
+  const manifest = JSON.parse(read('package.json'))
+  const range = manifest.engines?.dsh
+  if (!range) {
+    note('package.json', 'engines.dsh is missing')
+    return
+  }
+  if (manifest.dsh?.compatibility?.dsh !== range) {
+    note('package.json', `dsh.compatibility.dsh (${manifest.dsh?.compatibility?.dsh}) != engines.dsh (${range})`)
+  }
+  // README pair + AGENTS restate the full range (tables escape `|` as `\|`).
+  for (const rel of ['README.md', 'README.en.md', 'AGENTS.md']) {
+    if (existsSync(join(root, rel)) && !read(rel).replaceAll('\\|', '|').includes(range)) {
+      note(rel, `does not state the current engines.dsh range verbatim: ${range}`)
+    }
+  }
+  // Compatibility pair lists every verified release instead of the range.
+  const releases = Object.keys(manifest.dsh?.compatibility?.dshReleases ?? {})
+  for (const rel of ['docs/compatibility.md', 'docs/compatibility.en.md']) {
+    if (!existsSync(join(root, rel))) continue
+    const text = read(rel)
+    for (const version of releases) {
+      if (!text.includes(version)) note(rel, `dshReleases entry ${version} is not listed`)
+    }
+  }
+  // Version: package.json and the newest CHANGELOG entry move together
+  // (release checklist in CONTRIBUTING.md).
+  const latest = read('CHANGELOG.md').match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1]
+  if (latest !== manifest.version) {
+    note('CHANGELOG.md', `latest entry ${latest ?? '(none)'} != package.json version ${manifest.version}`)
+  }
+}
+
 checkHeadingParity()
 checkPairLinks()
 checkLinks()
@@ -215,11 +258,14 @@ checkScriptNames()
 checkBanned()
 checkWidth()
 checkInlineVersions()
+checkSingleSource()
 
 const detail = issues.length === 0
   ? `${DOCS.length} doc(s) checked — headings aligned, links resolve, names current`
   : issues.map((i) => `${i.file}: ${i.message}`).join('\n    ')
 
-console.log(`P12 docs consistency: ${issues.length === 0 ? 'PASS' : `WARN (${issues.length})`} — ${detail}`)
+const verdict = issues.length === 0 ? 'PASS' : strict ? `FAIL (${issues.length})` : `WARN (${issues.length})`
+console.log(`P12 docs consistency: ${verdict} — ${detail}`)
 if (jsonPath) writeFileSync(jsonPath, `${JSON.stringify({ pass: issues.length === 0, issues }, null, 2)}\n`)
-process.exitCode = 0
+// Default stays advisory (preflight P12 WARN); --strict is the CI gate.
+process.exitCode = strict && issues.length > 0 ? 1 : 0

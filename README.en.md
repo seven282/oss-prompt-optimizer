@@ -228,8 +228,8 @@ This plugin runs in the **same Node process** as dsh, which imposes one hard con
 
 > **No internal defect in this plugin may prevent `dsh web` from starting.**
 
-dsh's domain packages are still at `0.1.x-rc`, so exports get moved and renamed. That yields three
-rules:
+dsh's domain packages are still at `0.2.x` / `0.3.x` release candidates, so exports get moved and
+renamed. That yields three rules:
 
 - **R1** — `src/**` may only statically import `@deepseek-ai/cordis` and packages this plugin
   installs via its own `dependencies`; every other host package goes through `src/compat/loader.ts`,
@@ -270,11 +270,14 @@ comparator carries the *same* `[major.minor.patch]` plus a prerelease.
 ## Development
 
 ```sh
-pnpm install --store-dir .pnpm-store --cache-dir .pnpm-cache   # sandboxed install
-pnpm run typecheck    # tsc --noEmit
+pnpm install --frozen-lockfile   # install from the lockfile (sandbox: add --store-dir .pnpm-store --cache-dir .pnpm-cache)
+pnpm run typecheck    # tsc --noEmit (src/tests) + client check for client/*.js (tsconfig.client.json)
 pnpm test             # vitest (mocked llm, no real credentials needed)
-pnpm run build        # tsc -p tsconfig.build.json → lib/
-pnpm preflight        # gate P1–P10; add --browser-e2e for P11 (real browser, outside the sandbox)
+pnpm test:coverage    # coverage gate: src >=95% on all four dimensions + per-file floors; client has its own ratchet floor
+pnpm run build        # tsc -p tsconfig.build.json + copy-client (client.js -> lib/client.js)
+pnpm check:docs --strict   # docs gate (blocking in CI; advisory as preflight P12)
+pnpm check:format     # zero-dependency format check (trailing whitespace / final newline / tab indent)
+pnpm preflight        # gates P1-P12; P11 needs --browser-e2e (real browser, outside the sandbox)
 pnpm e3               # disposable-profile acceptance: install → start → uninstall (outside the sandbox)
 pnpm e4               # settings surface in a real browser: handshake → fields → write-through (outside the sandbox)
 ```
