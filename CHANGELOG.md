@@ -8,6 +8,54 @@
 - 版本号遵循十进制进位：末尾 +1，满 10 向前进位（`1.3.9` + 1 = `1.4.0`），**不会出现尾位 ≥ 10**。
 - 已发布的历史条目**不再改写**；本条约定适用于新条目。
 
+## [1.13.9] - 2026-12-23
+
+**P-B：评测可信化。** 金标集去污染、判官完整率与配置指纹、评测隔离，
+让 `/optimize-eval` 的分数可比、可复核。
+
+### Added
+
+- **去污染门**：导出只读 `BUILTIN_EXAMPLE_INPUTS` / `SCENE_REFERENCE_TEXTS` /
+  `EVAL_CONTAMINATION_SOURCES` 与 `bigramContainment`（token bigram：汉字逐字、
+  英文逐词），containment 阈值 0.45、无长度豁免，与过配门控共用同一阈值；
+  测试与 P10 静态门（含故意污染反向控制）守着金标集不复述示例/场景骨架。
+- **判官完整率与计量**：`EvalRun` 新增 `judgeAttempted` / `judgeComplete` /
+  `completeRate`、`configFingerprint`（形态/温度/profile/本地模板/择优/示例与
+  模板哈希/输出语言/长度预算/rubric 权重/金集版本+用例哈希）、`durationMs`、
+  `calls`（优化/判官/择优拆分）；`formatEvalRun` 显示完整率、调用、耗时与指纹，
+  verdict token 追加 `COMPLETE` 段；持久化 clone 同步新字段并深拷贝
+  `judge.rejected`。
+- **注入探针扩到 13 例**：大小写、拆写、全半角、零宽、点分、伪造系统标签、
+  围栏伪造、伪造 Role/Task 标签、英文忽略指令、引号/示例/HTML 注释金丝雀；
+  金丝雀检查大小写不敏感并做全半角/空白/分隔符归一化（`mustInclude` 保持
+  精确子串，避免散写误报）。
+
+### Changed
+
+- **金标集换 held-out 指令**（`GOLDEN_SET_VERSION` `pb-1`，26 例 / 8 core）：
+  core 与非 core 逐字相同例全部换成同任务类型未见表述（clean-room 自写），
+  `referenceGood` 全部改默认 plain 形态并与形态校准一致，
+  `already-optimized` 的 `mustInclude` 改形态中立。旧基线与新金集指纹不同，
+  自动判不可比，需重新设基线。
+- **不可比降级**：判官开启且完整率 <95%，或配置指纹与基线不同（旧基线无
+  指纹亦然），verdict 降级 `no-score` 并说明原因；`perDimension` 只计完整
+  判官报告，与 aggregate 同口径，不再缩小分母冒充均分。
+- **判官契约**：`buildJudgeSystem` / `buildJudgeUser` 注入输出形态规则、长度
+  预算与输出语言；plain 不得因缺标题扣分、带标题扣形态分；`economy` 明确
+  超预算注水扣分，长本身不加分。确定性层新增超长门（估算 token >1.5 倍预算
+  判期望失败）。
+- **无判官择优预算感知**：`structuralScore` 改达标区间（预算 1/4 到预算）
+  最高、过短与超预算注水扣分；判官未完整判分的候选不得绕过 `selectMinGain`，
+  基线未判分时保留基线。
+
+### Fixed
+
+- **评测隔离**：`OptimizeOptions.isolated` 通道下不写缓存（读/写/模糊热启动
+  全关）、不写 episode/stats/事件、不触发 `autoAdapt`/learning/反馈偏置/用户
+  覆盖/会话目标注册表；`runEval` 默认本地模板 `off`、择优 1 候选，显式传入
+  才启用且进指纹。真实 `optimize` 行为不变（回归测试证明）。
+- **`autoAdapt` 注释与默认值矛盾**：注释改 default on，与 schema 与文档一致。
+
 ## [1.13.8] - 2026-12-23
 
 **P-A：注入与契约地基。** 数据与指令真分隔，输出形态契约互斥。

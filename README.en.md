@@ -97,8 +97,13 @@ takes effect. Then pick any entry point:
   **same validation function the pipeline uses**, not a copy), per-case expectations (substrings
   that
   must or must not appear), and a weighted 1–5 judge score where the judge **must write its reason
-  before its score**. A regression makes the command return an error result, so scripts and CI can
-  branch.
+  before its score**. The golden set (26 cases: 8 core + 13 injection probes) is held out from the
+  built-in examples and scene skeletons behind a containment decontamination gate; a judge complete
+  rate below 95% or a configuration fingerprint that differs from the baseline downgrades the
+  verdict to `no-score` (not comparable) instead of averaging over a shrunken denominator. Eval runs
+  isolated — no cache, episode, or stats writes, no adaptation drift, local template off and one
+  candidate by default — so it measures the meta-prompt itself. A regression makes the command
+  return an error result, so scripts and CI can branch.
 - **Best-of-N selection** — with `selectCandidates > 1`, several candidates are generated
   concurrently
   (temperature ladder `base + i·0.35`) and the best one is kept. Three rules are fixed: the gate

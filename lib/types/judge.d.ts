@@ -94,19 +94,32 @@ export declare function resolveRubric(overrides?: readonly RubricOverride[], bas
  */
 export declare function applicableDimensions(dimensions: readonly RubricDimension[], extra?: readonly string[]): RubricDimension[];
 /**
+ * The output contract the candidate was produced under (P-B). Without it the
+ * judge scores a plain prompt down for lacking headings it was forbidden to
+ * use, or rewards padded length the budget told it to avoid.
+ */
+export interface JudgeContract {
+    /** Shape the optimizer was told to emit. */
+    outputStyle: 'sections' | 'plain' | 'role-task-goal';
+    /** Soft output-length budget in tokens; `0`/absent = no budget stated. */
+    maxOutputTokens?: number;
+    /** Pinned output language, or `'auto'`/absent = follow the instruction. */
+    outputLanguage?: string;
+}
+/**
  * The judge's system prompt: the rubric, the output contract, and the
  * data-vs-instruction guardrail. Static for a given rubric and language — the
  * scored texts travel in the user message, so this prompt is identical across
  * every case of a run (and therefore cacheable by the provider).
  */
-export declare function buildJudgeSystem(dimensions: readonly RubricDimension[], lang?: MetaLanguage): string;
+export declare function buildJudgeSystem(dimensions: readonly RubricDimension[], lang?: MetaLanguage, contract?: JudgeContract): string;
 /**
  * The judge's user message: the pair being judged plus the scoring request.
  * Each text travels inside its own deterministic data fence (guardrail
  * restated around it, length declared), so a text cannot forge the other
  * text's label or fence and pose as the scoring request.
  */
-export declare function buildJudgeUser(instruction: string, candidate: string, lang?: MetaLanguage): string;
+export declare function buildJudgeUser(instruction: string, candidate: string, lang?: MetaLanguage, contract?: JudgeContract): string;
 /**
  * Parse a judge answer into a report.
  *

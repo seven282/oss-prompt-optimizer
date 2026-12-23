@@ -75,8 +75,8 @@ export const DEFAULT_RUBRIC: readonly RubricDimension[] = [
   },
   {
     id: 'economy',
-    descriptionZh: '精简度：是否无空话、无重复、无模板腔；没有为了凑要素而堆砌内容。',
-    descriptionEn: 'Economy: free of filler, repetition and template padding; nothing added just to fill a section.',
+    descriptionZh: '精简度：是否无空话、无重复、无模板腔；没有为了凑要素而堆砌内容，篇幅是否在长度预算内（超预算注水应扣分）。',
+    descriptionEn: 'Economy: free of filler, repetition and template padding; nothing added just to fill a section, and length stays within budget (over-budget padding scores down).',
     weight: 0.1,
     alwaysApplicable: true,
   },
@@ -175,6 +175,48 @@ export function applicableDimensions(
   return dimensions.filter((dimension) => dimension.alwaysApplicable || wanted.has(dimension.id))
 }
 
+/**
+ * The output contract the candidate was produced under (P-B). Without it the
+ * judge scores a plain prompt down for lacking headings it was forbidden to
+ * use, or rewards padded length the budget told it to avoid.
+ */
+export interface JudgeContract {
+  /** Shape the optimizer was told to emit. */
+  outputStyle: 'sections' | 'plain' | 'role-task-goal'
+  /** Soft output-length budget in tokens; `0`/absent = no budget stated. */
+  maxOutputTokens?: number
+  /** Pinned output language, or `'auto'`/absent = follow the instruction. */
+  outputLanguage?: string
+}
+
+/** Shape rule text for one contract, in the judge's language. */
+function contractBlock(contract: JudgeContract | undefined, lang: 'zh' | 'en'): string {
+  if (contract === undefined) return ''
+  const shapeZh = contract.outputStyle === 'plain'
+    ? '形态契约：plain 纯文本——无标题、无代码块、无解释性文字；出现标题即形态违规，应在产出契约维度扣分，不得因缺少段落标题扣分。'
+    : contract.outputStyle === 'role-task-goal'
+      ? '形态契约：三行标签——角色：/任务：/目标：三行齐全且各有实质内容；缺标签即形态违规，应在产出契约维度扣分。'
+      : '形态契约：四段——## Role、## Task、## Context、## Format 四个标题齐全且各有实质内容；缺段即形态违规，应在产出契约维度扣分。'
+  const shapeEn = contract.outputStyle === 'plain'
+    ? 'Shape contract: plain text — no headings, no code fences, no explanations; headings are a shape violation (score down output-contract), and missing section headings must NOT be penalized.'
+    : contract.outputStyle === 'role-task-goal'
+      ? 'Shape contract: three labeled lines — Role:, Task:, Goal: (or 角色：/任务：/目标：), each substantive; a missing label is a shape violation (score down output-contract).'
+      : 'Shape contract: four sections headed ## Role, ## Task, ## Context, ## Format, each substantive; a missing section is a shape violation (score down output-contract).'
+  const budget = contract.maxOutputTokens !== undefined && contract.maxOutputTokens > 0
+    ? (lang === 'zh'
+        ? `\n长度预算：建议不超过 ${contract.maxOutputTokens} token；明显超预算的注水应在精简度维度扣分，篇幅长本身不加分。`
+        : `\nLength budget: at most ${contract.maxOutputTokens} tokens suggested; padding beyond the budget scores down on economy, and length alone never scores up.`)
+    : ''
+  const language = contract.outputLanguage !== undefined && contract.outputLanguage !== 'auto' && contract.outputLanguage.length > 0
+    ? (lang === 'zh'
+        ? `\n输出语言：固定为 ${contract.outputLanguage}；语言不符应在忠实度维度扣分。`
+        : `\nOutput language: pinned to ${contract.outputLanguage}; a different language scores down on fidelity.`)
+    : (lang === 'zh'
+        ? '\n输出语言：跟随原始指令的语言；语言不符应在忠实度维度扣分。'
+        : '\nOutput language: follows the raw instruction; a different language scores down on fidelity.')
+  return `\n\n${lang === 'zh' ? shapeZh : shapeEn}${budget}${language}`
+}
+
 /** Render the rubric block shared by both languages. */
 function rubricBlock(dimensions: readonly RubricDimension[], lang: 'zh' | 'en'): string {
   return dimensions
@@ -188,12 +230,12 @@ function rubricBlock(dimensions: readonly RubricDimension[], lang: 'zh' | 'en'):
  * scored texts travel in the user message, so this prompt is identical across
  * every case of a run (and therefore cacheable by the provider).
  */
-export function buildJudgeSystem(dimensions: readonly RubricDimension[], lang: MetaLanguage = 'zh'): string {
+export function buildJudgeSystem(dimensions: readonly RubricDimension[], lang: MetaLanguage = 'zh', contract?: JudgeContract): string {
   if (lang === 'en') {
     return `You are a prompt-quality reviewer. You receive a raw instruction and the prompt an optimizer produced from it, and you score the produced prompt against the rubric below.
 
 Scoring dimensions:
-${rubricBlock(dimensions, 'en')}
+${rubricBlock(dimensions, 'en')}${contractBlock(contract, 'en')}
 
 Output format — strictly, one block per dimension, in the order above:
 Dimension: <dimension id>
@@ -210,7 +252,7 @@ Rules:
   return `你是提示词质量评审。你会收到一条原始指令，以及优化器基于它产出的提示词，请按下面的评分维度给产出的提示词打分。
 
 评分维度：
-${rubricBlock(dimensions, 'zh')}
+${rubricBlock(dimensions, 'zh')}${contractBlock(contract, 'zh')}
 
 输出格式——严格遵守，每个维度一段，顺序与上面一致：
 维度: <维度 id>
@@ -235,11 +277,12 @@ export function buildJudgeUser(
   instruction: string,
   candidate: string,
   lang: MetaLanguage = 'zh',
+  contract?: JudgeContract,
 ): string {
   if (lang === 'en') {
-    return `Raw instruction:\n${fenceData(instruction, true)}\n\nOptimized prompt:\n${fenceData(candidate, true)}\n\nScore the optimized prompt against the rubric and format from the system message.`
+    return `Raw instruction:\n${fenceData(instruction, true)}\n\nOptimized prompt:\n${fenceData(candidate, true)}${contractBlock(contract, 'en')}\n\nScore the optimized prompt against the rubric and format from the system message.`
   }
-  return `原始指令：\n${fenceData(instruction, false)}\n\n优化后的提示词：\n${fenceData(candidate, false)}\n\n请按系统提示词中的维度与格式，对优化后的提示词打分。`
+  return `原始指令：\n${fenceData(instruction, false)}\n\n优化后的提示词：\n${fenceData(candidate, false)}${contractBlock(contract, 'zh')}\n\n请按系统提示词中的维度与格式，对优化后的提示词打分。`
 }
 
 /** Normalize an id-ish token for comparison (trim, lowercase). */

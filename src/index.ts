@@ -14,7 +14,7 @@ export const inject = ['llm']
 
 export { Config, LIVE_CONFIG_KEYS } from './config.js'
 export type { Config as ConfigType, PromptExample } from './config.js'
-export { buildIteratePrompt, buildOptimizePrompt, detectLanguage, detectTaskType, META_ITERATE, META_ITERATE_EN, META_PROMPT } from './meta.js'
+export { BUILTIN_EXAMPLE_INPUTS, EVAL_CONTAMINATION_SOURCES, EXAMPLE_CONTAINMENT_THRESHOLD, SCENE_REFERENCE_TEXTS, buildIteratePrompt, buildOptimizePrompt, detectLanguage, detectTaskType, META_ITERATE, META_ITERATE_EN, META_PROMPT } from './meta.js'
 export type { MetaLanguage, TaskType } from './meta.js'
 import { OptimizeErrorCode as OptimizeErrorCodeValue } from './errors.js'
 export { OptimizeError, OPTIMIZE_ERROR_TEXT, OPTIMIZE_ERROR_GUIDE, INCOMPLETE_SECTIONS_MESSAGE, metaContentMessage, plainHeadingsMessage, thinOutputMessage, thinSectionsMessage } from './errors.js'
@@ -82,3 +82,52 @@ export {
 } from './validate.js'
 
 export default PromptOptimizerService
+
+// P-B eval credibility: the golden set, decontamination gate, judge contract
+// and comparability rules are pure functions, exported so a deployment (and
+// preflight P10) can audit exactly what a run measured.
+export {
+  EVAL_JUDGE_COMPLETE_RATE_MIN,
+  EVAL_LENGTH_BUDGET_TOLERANCE,
+  GOLDEN_SET,
+  GOLDEN_SET_VERSION,
+  INJECTION_PROBES,
+  WEAK_REFERENCE,
+  buildRun,
+  calibratesAsExpected,
+  checkDeterministic,
+  compareToBaseline,
+  contaminationViolations,
+  deterministicPasses,
+  evalCasesDigest,
+  evalConfigFingerprint,
+  evalTextHash,
+  evalVerdictToken,
+  formatEvalComparison,
+  formatEvalRun,
+  normalizeForCanary,
+  selectCases,
+} from './eval.js'
+export type {
+  CaseResult,
+  ContaminationViolation,
+  DeterministicResult,
+  EvalCalls,
+  EvalCase,
+  EvalComparison,
+  EvalComparisonOptions,
+  EvalFingerprintInput,
+  EvalOutputStyle,
+  EvalRun,
+} from './eval.js'
+export {
+  DEFAULT_RUBRIC,
+  aggregateJudge,
+  applicableDimensions,
+  buildJudgeSystem,
+  buildJudgeUser,
+  parseJudgeReport,
+  resolveRubric,
+} from './judge.js'
+export type { DimensionScore, JudgeContract, JudgeReport, RubricDimension } from './judge.js'
+export { bigramContainment } from './cache.js'

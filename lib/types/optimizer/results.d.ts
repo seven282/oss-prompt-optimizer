@@ -101,6 +101,22 @@ export interface OptimizeOptions {
      */
     selectTemperatures?: readonly number[];
     /**
+     * Per-call best-of-N candidate count override. Absent → the configured
+     * `selectCandidates`, except under `isolated` where it defaults to 1 so an
+     * evaluation measures the meta-prompt, not the selector.
+     */
+    selectCandidates?: number;
+    /**
+     * Evaluation isolation channel (P-B): the call measures the pipeline
+     * without side effects — no cache read/write or fuzzy warm start, no
+     * episode/stats/event recording, no auto-adaptation, bandit learning,
+     * feedback bias, user overrides or session-goal registry drift, and
+     * `localTemplate`/`selectCandidates` default to `off`/`1` unless the
+     * caller pins them explicitly. Absent/false keeps the historical
+     * behaviour byte-for-byte.
+     */
+    isolated?: boolean;
+    /**
      * Progress observer (batch 3): called at real pipeline stage boundaries —
      * `analyzing` (profile/parameter resolution), `generating` (a model call
      * is in flight), `validating` (output gate checks) — with the validation

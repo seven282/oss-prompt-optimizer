@@ -90,13 +90,13 @@ describe('selectCandidatePure', () => {
     expect(summary.reason).toBe('baseline')
   })
 
-  it('treats an unscored eligible baseline as beatable by any scored candidate', () => {
-    // A judge that failed on candidate 0 is not evidence that candidate 0 is
-    // good: a candidate the judge could actually score wins. (The baseline
-    // itself passed the gate here — it is eligible, just unmeasured.)
+  it('keeps an unscored eligible baseline instead of letting incomplete judging bypass minGain', () => {
+    // P-B: gain is a claim about measured quality and needs two complete
+    // measurements. A scored challenger must not win by default just
+    // because the judge failed to score the baseline.
     const summary = selectCandidatePure(candidates, [score(0, undefined), score(1, 0.55)])
-    expect(summary.chosenIndex).toBe(1)
-    expect(summary.reason).toBe('gain')
+    expect(summary.chosenIndex).toBe(0)
+    expect(summary.reason).toBe('baseline')
     expect(summary.scores[0]?.gate?.passed).toBe(true)
   })
 
@@ -147,7 +147,7 @@ describe('scoreCandidates', () => {
 
   it('ranks structurally at zero judge cost when no judge is supplied', async () => {
     const scores = await scoreCandidates(candidates, () => pass)
-    expect(scores.map((entry) => entry.score)).toEqual([0.05, 0.1, 0.15])
+    expect(scores.map((entry) => entry.score)).toEqual([0.125, 0.25, 0.375])
     expect(scores[2]?.error).toBeUndefined()
   })
 
@@ -168,12 +168,22 @@ describe('scoreCandidates', () => {
 })
 
 describe('structuralScore', () => {
-  it('scales into the judge band and clamps at 1', () => {
+  it('is budget-aware: in-band highest, thin and padded penalized', () => {
     expect(structuralScore(0)).toBe(0)
     expect(structuralScore(-5)).toBe(0)
     expect(structuralScore(Number.NaN)).toBe(0)
-    expect(structuralScore(1000)).toBe(0.5)
-    expect(structuralScore(5000)).toBe(1)
+    // Default budget 800: quarter-budget to budget is the ideal band.
+    expect(structuralScore(100)).toBe(0.5)
+    expect(structuralScore(200)).toBe(1)
+    expect(structuralScore(800)).toBe(1)
+    // Over budget decays; padding never beats staying in budget.
+    expect(structuralScore(1200)).toBe(0.5)
+    expect(structuralScore(1600)).toBe(0)
+    expect(structuralScore(5000)).toBe(0)
+    expect(structuralScore(4000)).toBeLessThan(structuralScore(400))
+    // An invalid budget falls back to the 800 default instead of dividing by it.
+    expect(structuralScore(400, 0)).toBe(1)
+    expect(structuralScore(400, Number.NaN)).toBe(1)
   })
 })
 
@@ -235,5 +245,29 @@ describe('selection summaries without a winner', () => {
     const en = formatSelection(summary, 'en')
     expect(en).toContain('n/a')
     expect(en).toContain('baseline')
+  })
+})
+
+describe('P-B selection economy and incomplete judging', () => {
+  it('never lets an incomplete-judged challenger win over a scored baseline', async () => {
+    const scores = await scoreCandidates(candidates.slice(0, 2), () => pass, {
+      judge: async (candidate) => candidate.prompt.startsWith('a')
+        ? { complete: true, normalized: 0.5, missing: [], rejected: [], fabricated: [] }
+        : { complete: false, missing: ['economy'], rejected: [], fabricated: [] },
+    })
+    expect(scores[1]?.error).toBe('judge-incomplete')
+    const summary = selectCandidatePure(candidates.slice(0, 2), scores)
+    expect(summary.chosenIndex).toBe(0)
+    expect(summary.reason).toBe('baseline')
+  })
+
+  it('ranks a padded candidate below an in-budget one without a judge', async () => {
+    const inBudget = { source: 'llm', prompt: '把工单简报写给主管，先报关闭数量与积压变化，再列排班风险。'.repeat(6) }
+    const padded = { source: 'llm', prompt: inBudget.prompt.repeat(12) }
+    const scores = await scoreCandidates([inBudget, padded], () => pass, { budgetTokens: 800 })
+    expect(scores[0]?.score).toBe(1)
+    expect(scores[1]?.score).toBeLessThan(scores[0]?.score ?? 0)
+    const summary = selectCandidatePure([inBudget, padded], scores)
+    expect(summary.chosenIndex).toBe(0)
   })
 })

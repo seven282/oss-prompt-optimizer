@@ -124,18 +124,22 @@ export interface SelectOptions {
     minGain?: number;
     /** Judge callback; absent = structural selection only. */
     judge?: CandidateJudgeFn;
+    /** Soft length budget in tokens for the structural fallback score. */
+    budgetTokens?: number;
 }
 /** Deterministic gate callback: one candidate → its verdict. */
 export type CandidateGateFn = (candidate: Candidate) => CandidateGate;
 /**
- * Structural fallback score, used when no judge runs (`selectJudge: false` or
- * a judge failure): among candidates that passed the same gate, the longer one
- * carries more of the model's output — the cheapest honest tie-break. It is
- * deliberately NOT the model's token count: this layer must stay free, and
- * `scale` maps characters into the same 0–1 band the judge produces so the two
- * are comparable numbers rather than two different units.
+ * Structural fallback score, used when no judge runs (`selectJudge: false`):
+ * budget-aware, so it agrees with the economy dimension instead of rewarding
+ * padding. `units` is the candidate's estimated token count and `budget` the
+ * soft length budget (`outputLengthMaxTokens`, default 800): the band from
+ * a quarter of the budget up to the budget scores 1 (enough substance, no
+ * stuffing), shorter candidates are penalized linearly for thinness, and
+ * over-budget candidates decay linearly to 0 at twice the budget. Length
+ * past the budget never scores higher than length inside it.
  */
-export declare function structuralScore(chars: number, scale?: number): number;
+export declare function structuralScore(units: number, budget?: number): number;
 /**
  * Rank candidates and pick one. Order of decisions, in this order:
  *
