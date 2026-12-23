@@ -104,9 +104,9 @@ export interface OptimizeOutcomePayload {
 }
 /** The event names, exported for reference and to avoid retyping the literals. */
 export declare const PROMPT_OPTIMIZER_EVENTS: {
-    readonly start: "prompt-optimizer/optimize:start";
-    readonly success: "prompt-optimizer/optimize:success";
-    readonly failure: "prompt-optimizer/optimize:failure";
+    readonly start: 'prompt-optimizer/optimize:start';
+    readonly success: 'prompt-optimizer/optimize:success';
+    readonly failure: 'prompt-optimizer/optimize:failure';
 };
 declare module '@deepseek-ai/cordis' {
     interface Events {

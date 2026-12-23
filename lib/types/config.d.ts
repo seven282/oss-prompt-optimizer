@@ -442,7 +442,7 @@ export interface Config {
  * The list mirrors the client's `PO_FIELDS` (the core switches on the plugin's
  * own settings page); `tests/client-apply.test.ts` asserts the two stay aligned.
  */
-export declare const LIVE_CONFIG_KEYS: readonly ["outputStyle", "situationProfileLevel", "contextAware", "cacheEnabled", "optimizationProfile", "localTemplate", "autoOptimize", "autoAdapt", "provider", "model", "timeoutMs", "contextMaxMessages", "contextMaxTokens", "previewBeforeWrite"];
+export declare const LIVE_CONFIG_KEYS: readonly ['outputStyle', 'situationProfileLevel', 'contextAware', 'cacheEnabled', 'optimizationProfile', 'localTemplate', 'autoOptimize', 'autoAdapt', 'provider', 'model', 'timeoutMs', 'contextMaxMessages', 'contextMaxTokens', 'previewBeforeWrite'];
 /**
  * Loader schema: validates configuration and fills defaults at plugin load.
  * Invalid configuration fails the load loudly (harness convention).

@@ -33,7 +33,7 @@ declare module '@deepseek-ai/dsh-llm' {
  * validate the tag at runtime.
  */
 export declare const PROMPT_OPTIMIZER_MESSAGE_SOURCE: {
-    readonly kind: "prompt-optimizer";
+    readonly kind: 'prompt-optimizer';
 };
 /** The host function used to declare a tool. */
 export type DefineToolFn = typeof defineTool;
@@ -67,9 +67,9 @@ export interface Capabilities {
 }
 /** Package + export names, kept in one place so tests can assert on them. */
 export declare const CAPABILITY_SOURCES: {
-    readonly defineTool: readonly ["@deepseek-ai/dsh-tools", "defineTool"];
-    readonly createUserMessage: readonly ["@deepseek-ai/dsh-llm", "createUserMessage"];
-    readonly BlockAssembler: readonly ["@deepseek-ai/dsh-llm", "BlockAssembler"];
+    readonly defineTool: readonly ['@deepseek-ai/dsh-tools', 'defineTool'];
+    readonly createUserMessage: readonly ['@deepseek-ai/dsh-llm', 'createUserMessage'];
+    readonly BlockAssembler: readonly ['@deepseek-ai/dsh-llm', 'BlockAssembler'];
 };
 /**
  * Resolve every host capability once. Missing entries come back as `null`;

@@ -8,52 +8,52 @@
 /** Stable, typed error-code vocabulary. */
 export declare const OptimizeErrorCode: {
     /** The instruction was empty or not a string. */
-    readonly EMPTY_INPUT: "EMPTY_INPUT";
+    readonly EMPTY_INPUT: 'EMPTY_INPUT';
     /** No model route could be resolved (incomplete config pair / no default model). */
-    readonly NO_MODEL_ROUTE: "NO_MODEL_ROUTE";
+    readonly NO_MODEL_ROUTE: 'NO_MODEL_ROUTE';
     /** The per-call deadline elapsed before the model call finished. */
-    readonly TIMEOUT: "TIMEOUT";
+    readonly TIMEOUT: 'TIMEOUT';
     /** The model output hit `maxTokens`. */
-    readonly MAX_TOKENS: "MAX_TOKENS";
+    readonly MAX_TOKENS: 'MAX_TOKENS';
     /** The unified call budget (`maxCalls`) was exhausted. */
-    readonly TOO_MANY_CALLS: "TOO_MANY_CALLS";
+    readonly TOO_MANY_CALLS: 'TOO_MANY_CALLS';
     /**
      * The cumulative token budget of one optimization (`maxTotalTokens`,
      * 1.6.8 D1) ran out — expansion jumps and validation retries stop and the
      * best result so far degrades as usual.
      */
-    readonly BUDGET_EXCEEDED: "BUDGET_EXCEEDED";
+    readonly BUDGET_EXCEEDED: 'BUDGET_EXCEEDED';
     /** The output was missing one or more required sections. */
-    readonly MISSING_SECTIONS: "MISSING_SECTIONS";
+    readonly MISSING_SECTIONS: 'MISSING_SECTIONS';
     /** A section body was shorter than `minSectionChars`. */
-    readonly THIN_SECTIONS: "THIN_SECTIONS";
+    readonly THIN_SECTIONS: 'THIN_SECTIONS';
     /** A plain-style output was shorter than `minSectionChars`. */
-    readonly THIN_OUTPUT: "THIN_OUTPUT";
+    readonly THIN_OUTPUT: 'THIN_OUTPUT';
     /** A plain-style output still carried four-section headings. */
-    readonly HEADINGS_IN_PLAIN: "HEADINGS_IN_PLAIN";
+    readonly HEADINGS_IN_PLAIN: 'HEADINGS_IN_PLAIN';
     /** The output dropped the instruction's goal or a constraint (situation alignment). */
-    readonly GOAL_MISALIGNED: "GOAL_MISALIGNED";
+    readonly GOAL_MISALIGNED: 'GOAL_MISALIGNED';
     /**
      * The output carried meta/methodology content (optimization criteria,
      * "core constraint logic", a summary section) instead of only the
      * optimized prompt itself (1.6.3 purity gate).
      */
-    readonly META_CONTENT: "META_CONTENT";
+    readonly META_CONTENT: 'META_CONTENT';
     /** The model unexpectedly requested a tool call. */
-    readonly TOOL_CALL: "TOOL_CALL";
+    readonly TOOL_CALL: 'TOOL_CALL';
     /** The model returned an unrecognized finish reason. */
-    readonly UNSUPPORTED_FINISH: "UNSUPPORTED_FINISH";
+    readonly UNSUPPORTED_FINISH: 'UNSUPPORTED_FINISH';
     /** The model produced no text at all. */
-    readonly NO_TEXT: "NO_TEXT";
+    readonly NO_TEXT: 'NO_TEXT';
     /**
      * The host does not expose a capability this operation needs (1.8.2). The
      * plugin probes host packages at startup instead of importing them
      * statically, so a harness upgrade that drops an export disables one
      * feature — and says so — rather than taking the process down.
      */
-    readonly UNSUPPORTED_ENV: "UNSUPPORTED_ENV";
+    readonly UNSUPPORTED_ENV: 'UNSUPPORTED_ENV';
     /** Any other failure not covered above. */
-    readonly UNKNOWN: "UNKNOWN";
+    readonly UNKNOWN: 'UNKNOWN';
 };
 /** Union of all stable error codes. */
 export type OptimizeErrorCode = (typeof OptimizeErrorCode)[keyof typeof OptimizeErrorCode];
