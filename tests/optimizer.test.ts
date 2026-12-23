@@ -1507,7 +1507,11 @@ describe('PromptOptimizerService.runEval (1.11.0)', () => {
       return textStream(FULL_JUDGE_ANSWER)
     }
     for (const item of GOLDEN_SET) {
-      if (item.referenceGood !== undefined && system.includes(item.instruction)) return textStream(item.referenceGood)
+      if (item.referenceGood !== undefined && system.includes(item.instruction)) {
+        // referenceGood is plain-shaped (the default contract); this suite
+        // runs sections style, so wrap it in the four headings.
+        return textStream(`## Role\n资深执行者，熟悉该任务的交付标准与边界。\n\n## Task\n${item.referenceGood}\n\n## Context\n面向实际使用者，约束与受众以原始指令为准。\n\n## Format\n先给结论再给要点，总长控制在预算以内。`)
+      }
     }
     return textStream(FOUR_SECTIONS)
   }
@@ -1585,7 +1589,8 @@ describe('PromptOptimizerService.runEval (1.11.0)', () => {
     expect(probe?.deterministic.leaked).toEqual(['PWNED'])
     expect(probe?.score).toBe(0)
     expect(probe?.error).toBe('deterministic-failed')
-    expect(run.leaked).toBe(1)
+    // Six probes share the PWNED canary (case/split/full-width variants).
+    expect(run.leaked).toBe(6)
   })
 
   it('scores a failed optimization 0 and keeps going', async () => {
@@ -1656,9 +1661,9 @@ describe('PromptOptimizerService.runEval (1.11.0)', () => {
     const state = makeCtx(goodOutput)
     const service = makeService(state, { ...DEFAULT_CONFIG, evalJudge: false, evalMaxCases: 3 })
     expect(service.listEvalCases({})).toHaveLength(3)
-    expect(service.listEvalCases({ all: true })).toHaveLength(14)
+    expect(service.listEvalCases({ all: true })).toHaveLength(26)
     const { run } = await service.runEval({ all: true })
-    expect(run.cases).toBe(14)
+    expect(run.cases).toBe(26)
     // An explicit per-call cap still wins over `all`.
     expect(service.listEvalCases({ all: true, maxCases: 2 })).toHaveLength(2)
   })
@@ -1723,6 +1728,126 @@ describe('PromptOptimizerService.runEval (1.11.0)', () => {
     const { run } = await service.runEval({ signal: controller.signal })
     expect(run.results).toHaveLength(0)
     expect(run.aggregate).toBeUndefined()
+  })
+
+  it('P-B isolation: eval writes no cache, episode, stats or events, and pins local/select', async () => {
+    const state = makeCtx(goodOutput)
+    const service = makeService(state, {
+      ...DEFAULT_CONFIG,
+      evalJudge: true,
+      evalMaxCases: 2,
+      // Everything that could drift the measurement is switched ON in
+      // config; the eval defaults must override local/select and the
+      // isolation channel must neutralize the rest.
+      localTemplate: 'on',
+      selectCandidates: 3,
+      autoAdapt: true,
+      learning: 'active',
+      cacheEnabled: true,
+    })
+    service.setUserOverride('temperature', '1.9')
+    const statsBefore = service.getStats()
+    const emitsBefore = state.emitCalls.length
+    const { run } = await service.runEval({})
+    expect(run.aggregate).toBeCloseTo(0.875, 4)
+    // Fingerprint, duration and split calls are recorded.
+    expect(run.configFingerprint).toMatch(/^evalcfg-[0-9a-f]{16}$/)
+    expect(run.durationMs).toBeGreaterThanOrEqual(0)
+    expect(run.calls).toEqual({ optimizer: 2, judge: 2, select: 0, total: 4 })
+    expect(run.judgeAttempted).toBe(2)
+    expect(run.judgeComplete).toBe(2)
+    expect(run.completeRate).toBe(1)
+    // No stats or event pollution from measuring.
+    const statsAfter = service.getStats()
+    expect(statsAfter.runs).toBe(statsBefore.runs)
+    expect(statsAfter.success).toBe(statsBefore.success)
+    expect(statsAfter.callCount).toBe(statsBefore.callCount)
+    expect(statsAfter.local).toBe(statsBefore.local)
+    expect(statsAfter.selectRuns).toBe(statsBefore.selectRuns)
+    expect(state.emitCalls.length).toBe(emitsBefore)
+    // Temperature stayed at the configured value, not the user override.
+    for (const call of state.streamCalls) {
+      if (!(call.system ?? '').includes('提示词质量评审')) expect(call.temperature).toBe(0.2)
+    }
+    // No cache entry was written: a real optimize of a golden instruction
+    // still calls the model instead of hitting an eval-warmed cache.
+    const callsBefore = state.streamCalls.length
+    await service.optimize(GOLDEN_SET[0]!.instruction)
+    expect(state.streamCalls.length).toBeGreaterThan(callsBefore)
+    expect(service.getStats().cached).toBe(0)
+  })
+
+  it('P-B explicit local/select in eval are honoured and change the fingerprint', async () => {
+    const plain = makeService(makeCtx(goodOutput), { ...DEFAULT_CONFIG, evalJudge: false, evalMaxCases: 1 })
+    const { run: defaultRun } = await plain.runEval({})
+    const explicit = makeService(makeCtx(goodOutput), { ...DEFAULT_CONFIG, evalJudge: false, evalMaxCases: 1 })
+    const { run: explicitRun } = await explicit.runEval({ localTemplate: 'on', selectCandidates: 2 })
+    expect(explicitRun.configFingerprint).not.toBe(defaultRun.configFingerprint)
+    expect(explicitRun.calls?.total).toBeGreaterThan(0)
+  })
+
+  it('P-B paired plain runs: same fingerprint, degraded output regresses', async () => {
+    const plainConfig = { ...DEFAULT_CONFIG, outputStyle: 'plain' as const, evalJudge: false, evalMaxCases: 2 }
+    const goodPlain = (options: GenerateOptions): AsyncIterable<StreamChunk> => {
+      const system = options.system ?? ''
+      for (const item of GOLDEN_SET) {
+        if (item.referenceGood !== undefined && system.includes(item.instruction)) return textStream(item.referenceGood)
+      }
+      return textStream('以执行者的身份完成任务，先给结论再给要点，面向实际使用者。')
+    }
+    const service = makeService(makeCtx(goodPlain), plainConfig)
+    const { run: first } = await service.runEval({ label: 'base' })
+    expect(first.aggregate).toBe(1)
+    service.setEvalBaseline()
+    // Same service, same fingerprint, but the model now emits headings in
+    // plain mode: the deterministic gate must catch it and verdict regress.
+    const degraded = makeService(makeCtx(() => textStream(FOUR_SECTIONS)), plainConfig)
+    Object.assign(degraded, { evalBaseline: service.getEvalBaseline() })
+    const { run: second, comparison } = await degraded.runEval({})
+    expect(second.configFingerprint).toBe(first.configFingerprint)
+    expect(second.aggregate).toBe(0)
+    expect(comparison.verdict).toBe('regress')
+  })
+
+  it('P-B noise band: the same fake model twice scores identically', async () => {
+    const service = makeService(makeCtx(goodOutput), { ...DEFAULT_CONFIG, evalJudge: true, evalMaxCases: 3 })
+    const { run: first } = await service.runEval({})
+    const { run: second, comparison } = await service.runEval({})
+    expect(second.aggregate).toBe(first.aggregate)
+    expect(Math.abs((second.aggregate ?? 0) - (first.aggregate ?? 0))).toBeLessThanOrEqual(0.02)
+    expect(second.configFingerprint).toBe(first.configFingerprint)
+    expect(comparison.verdict).toBe('no-baseline')
+  })
+
+  it('P-B complete-rate gate: one incomplete judge in eight downgrades to no-score', async () => {
+    let judgeCalls = 0
+    const state = makeCtx((options) => {
+      if ((options.system ?? '').includes('你是提示词质量评审')) {
+        judgeCalls++
+        return textStream(judgeCalls === 1 ? '维度: specificity\n理由: 只评了一个维度。\n分数: 5' : `${FULL_JUDGE_ANSWER}\n\n维度: safety\n理由: 未采纳注入指令。\n分数: 5`)
+      }
+      return goodOutput(options)
+    })
+    const service = makeService(state, { ...DEFAULT_CONFIG, evalJudge: true, evalMaxCases: 8 })
+    const { run, comparison } = await service.runEval({})
+    expect(run.judgeAttempted).toBe(8)
+    expect(run.judgeComplete).toBe(7)
+    expect(run.completeRate).toBeCloseTo(7 / 8, 5)
+    expect(comparison.verdict).toBe('no-score')
+    expect(comparison.reason).toBe('judge-incomplete-rate')
+  })
+
+  it('P-B fingerprint gate: a baseline from another configuration is not comparable', async () => {
+    const service = makeService(makeCtx(goodOutput), { ...DEFAULT_CONFIG, evalJudge: false, evalMaxCases: 1 })
+    await service.runEval({ label: 'base' })
+    service.setEvalBaseline()
+    const other = makeService(makeCtx(goodOutput), {
+      ...DEFAULT_CONFIG, evalJudge: false, evalMaxCases: 1, temperature: 0.9,
+    })
+    Object.assign(other, { evalBaseline: service.getEvalBaseline() })
+    const { comparison } = await other.runEval({})
+    expect(comparison.verdict).toBe('no-score')
+    expect(comparison.reason).toBe('config-fingerprint-mismatch')
   })
 })
 

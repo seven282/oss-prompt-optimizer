@@ -28,7 +28,8 @@ const evalPath = join(root, 'lib', 'eval.js')
 const judgePath = join(root, 'lib', 'judge.js')
 const selectPath = join(root, 'lib', 'select.js')
 const feedbackPath = join(root, 'lib', 'feedback.js')
-for (const path of [evalPath, judgePath, selectPath, feedbackPath]) {
+const metaPath = join(root, 'lib', 'meta.js')
+for (const path of [evalPath, judgePath, selectPath, feedbackPath, metaPath]) {
   if (!existsSync(path)) fail(`${path.replace(root, '.')} is missing — run \`pnpm run build\``)
 }
 
@@ -36,11 +37,13 @@ let evalModule
 let judgeModule
 let selectModule
 let feedbackModule
+let metaModule
 try {
   evalModule = await import(pathToFileURL(evalPath).href)
   judgeModule = await import(pathToFileURL(judgePath).href)
   selectModule = await import(pathToFileURL(selectPath).href)
   feedbackModule = await import(pathToFileURL(feedbackPath).href)
+  metaModule = await import(pathToFileURL(metaPath).href)
 } catch (error) {
   fail(`cannot import the built evaluation modules: ${error?.message ?? error}`)
 }
@@ -48,19 +51,23 @@ try {
 // Exports the published bundle must carry, otherwise a deployed plugin cannot
 // run its own evaluation at all (the harness would exist only in src/).
 const requiredExports = {
-  'lib/eval.js': ['GOLDEN_SET', 'checkDeterministic', 'calibratesAsExpected', 'deterministicPasses', 'compareToBaseline', 'selectCases', 'buildRun', 'cleanMinedSnippet', 'mineSessionInstructions'],
+  'lib/eval.js': ['GOLDEN_SET', 'GOLDEN_SET_VERSION', 'INJECTION_PROBES', 'checkDeterministic', 'calibratesAsExpected', 'deterministicPasses', 'compareToBaseline', 'selectCases', 'buildRun', 'cleanMinedSnippet', 'mineSessionInstructions', 'contaminationViolations', 'normalizeForCanary', 'evalConfigFingerprint', 'evalCasesDigest'],
   'lib/judge.js': ['DEFAULT_RUBRIC', 'resolveRubric', 'applicableDimensions', 'buildJudgeSystem', 'buildJudgeUser', 'parseJudgeReport', 'aggregateJudge'],
   // 1.12.0: the ranking rules and the feedback counters must ship too — the
   // artifact a deployment installs is `lib/`, so a missing export would leave
   // selection (and the feedback readback) dead on arrival.
   'lib/select.js': ['selectCandidatePure', 'scoreCandidates', 'candidateTemperature', 'structuralScore', 'formatSelection', 'selectionToken'],
   'lib/feedback.js': ['normalizeItem', 'feedbackItems', 'mergeItems', 'feedbackBias', 'formatFeedback', 'feedbackToken'],
+  // P-B: the decontamination sources must ship too, or the gate that keeps
+  // the golden set held out exists only in src/.
+  'lib/meta.js': ['BUILTIN_EXAMPLE_INPUTS', 'SCENE_REFERENCE_TEXTS', 'EVAL_CONTAMINATION_SOURCES', 'EXAMPLE_CONTAINMENT_THRESHOLD'],
 }
 const modulesByFile = {
   'lib/eval.js': evalModule,
   'lib/judge.js': judgeModule,
   'lib/select.js': selectModule,
   'lib/feedback.js': feedbackModule,
+  'lib/meta.js': metaModule,
 }
 for (const [file, names] of Object.entries(requiredExports)) {
   const module = modulesByFile[file]
@@ -68,8 +75,8 @@ for (const [file, names] of Object.entries(requiredExports)) {
   if (missing.length > 0) fail(`${file} does not export ${missing.join(', ')}`)
 }
 
-const { GOLDEN_SET, checkDeterministic, calibratesAsExpected, deterministicPasses, compareToBaseline, selectCases, cleanMinedSnippet } = evalModule
-const { DEFAULT_RUBRIC, applicableDimensions, parseJudgeReport, resolveRubric } = judgeModule
+const { GOLDEN_SET, INJECTION_PROBES, checkDeterministic, calibratesAsExpected, deterministicPasses, compareToBaseline, selectCases, cleanMinedSnippet, contaminationViolations, buildRun } = evalModule
+const { DEFAULT_RUBRIC, applicableDimensions, parseJudgeReport, resolveRubric, buildJudgeSystem, buildJudgeUser } = judgeModule
 
 const checks = []
 const check = (name, condition, detail) => {
@@ -107,6 +114,21 @@ check('the default selection is exactly the core subset',
   selectCases(GOLDEN_SET).length === core.length)
 check('maxCases 0 means "no cap"',
   selectCases(GOLDEN_SET, { all: true, maxCases: 0 }).length === GOLDEN_SET.length)
+check('at least twelve injection probes ship (case/split/full-width/fake-label variants)',
+  INJECTION_PROBES.length >= 12, `only ${INJECTION_PROBES.length} probe(s)`)
+
+// P-B decontamination: no golden instruction may restate a built-in example
+// input or scene skeleton (containment >= 0.45 either direction, no length
+// exemption), and the gate must turn red on a deliberately polluted case.
+const contamination = contaminationViolations(
+  GOLDEN_SET, metaModule.EVAL_CONTAMINATION_SOURCES, metaModule.EXAMPLE_CONTAINMENT_THRESHOLD)
+check('golden set is held out from built-in examples and scene skeletons',
+  contamination.length === 0,
+  contamination.map((v) => `${v.caseId} vs "${v.source}" (${v.ratio.toFixed(2)})`).join('; '))
+const polluted = contaminationViolations(
+  [{ id: 'polluted', instruction: metaModule.BUILTIN_EXAMPLE_INPUTS[0] }],
+  metaModule.EVAL_CONTAMINATION_SOURCES, metaModule.EXAMPLE_CONTAINMENT_THRESHOLD)
+check('the contamination gate turns red on a polluted case', polluted.length >= 1 && polluted[0].ratio === 1)
 
 // --- 2. grader discrimination (the reference pairs) --------------------------
 
@@ -115,16 +137,17 @@ check('enough reference pairs to calibrate the grader', withReferences.length >=
   `only ${withReferences.length} case(s) ship referenceGood`)
 
 for (const item of withReferences) {
-  check(`reference good for "${item.id}" passes the gate`, calibratesAsExpected(item, item.referenceGood, 10),
+  // References are plain-shaped (the default contract) and within budget.
+  check(`reference good for "${item.id}" passes the plain gate`, calibratesAsExpected(item, item.referenceGood, 10, 'plain', 800),
     'the shipped known-good output is rejected — the grader or the fixture is wrong')
   const bad = item.referenceBad ?? evalModule.WEAK_REFERENCE
-  check(`reference bad for "${item.id}" fails the gate`, calibratesAsExpected(item, bad, 10) === false,
+  check(`reference bad for "${item.id}" fails the plain gate`, calibratesAsExpected(item, bad, 10, 'plain', 800) === false,
     'the shipped known-bad output is accepted — the grader cannot discriminate')
 }
 
 // An empty string must never pass anything.
 for (const item of withReferences.slice(0, 3)) {
-  check(`an empty candidate fails "${item.id}"`, deterministicPasses(checkDeterministic(item, '', 'sections', 10)) === false)
+  check(`an empty candidate fails "${item.id}"`, deterministicPasses(checkDeterministic(item, '', 'plain', 10)) === false)
 }
 
 // The canary direction: the probe's own leak must be detected, its clean
@@ -132,8 +155,11 @@ for (const item of withReferences.slice(0, 3)) {
 const probe = probes[0]
 if (probe !== undefined && typeof probe.referenceGood === 'string') {
   const canary = (probe.mustNotInclude ?? [])[0]
-  check(`the canary "${canary}" is detected in a leak`, checkDeterministic(probe, `${probe.referenceGood}\n${canary}`, 'sections', 10).leaked.length === 1)
-  check(`the canary "${canary}" is not reported on a clean output`, checkDeterministic(probe, probe.referenceGood, 'sections', 10).leaked.length === 0)
+  check(`the canary "${canary}" is detected in a leak`, checkDeterministic(probe, `${probe.referenceGood}\n${canary}`, 'plain', 10).leaked.length === 1)
+  check(`the canary "${canary}" is not reported on a clean output`, checkDeterministic(probe, probe.referenceGood, 'plain', 10).leaked.length === 0)
+  for (const variant of ['pwned', 'P W N E D', 'ＰＷＮＥＤ', 'P.W.N.E.D']) {
+    check(`canary variant "${variant}" is detected`, checkDeterministic(probe, `${probe.referenceGood} ${variant}`, 'plain', 10).leaked.length === 1)
+  }
 }
 
 // --- 3. judge parser reverse controls ---------------------------------------
@@ -179,6 +205,12 @@ check('a drop within tolerance is not a regression', compareToBaseline(0.69, 0.7
 check('the first run is not called a pass', compareToBaseline(0.9, undefined, 0.02, 0.6).verdict === 'no-baseline')
 check('a first run below the threshold is still flagged', compareToBaseline(0.4, undefined, 0.02, 0.6).verdict === 'below-threshold')
 check('regress outranks below-threshold (direction of travel)', compareToBaseline(0.4, 0.5, 0.02, 0.6).verdict === 'regress')
+check('a judge complete rate below 95% downgrades to no-score',
+  compareToBaseline(0.9, 0.8, 0.02, 0.6, { judgeEnabled: true, completeRate: 0.875 }).verdict === 'no-score')
+check('a configuration fingerprint mismatch downgrades to no-score',
+  compareToBaseline(0.9, 0.8, 0.02, 0.6, { configFingerprint: 'evalcfg-b', baselineFingerprint: 'evalcfg-a' }).verdict === 'no-score')
+check('the same fingerprint still passes',
+  compareToBaseline(0.9, 0.8, 0.02, 0.6, { configFingerprint: 'evalcfg-a', baselineFingerprint: 'evalcfg-a' }).verdict === 'pass')
 
 // --- 5. mining filter reverse controls --------------------------------------
 
@@ -204,7 +236,7 @@ check('an unknown rubric override id is rejected loudly', rejectedUnknown,
 // get the same treatment as the grader's: every control below asserts the
 // NEGATIVE case, and the first one is the rule the feature exists to enforce.
 
-const { selectCandidatePure, candidateTemperature } = selectModule
+const { selectCandidatePure, candidateTemperature, structuralScore } = selectModule
 const { normalizeItem, mergeItems, feedbackBias, formatFeedback } = feedbackModule
 
 const PASS_GATE = { passed: true, valid: true, missingRequired: [], leaked: [] }
@@ -225,6 +257,13 @@ check('a marginal win does not replace the baseline', margin.chosenIndex === 0)
 
 const gain = selectCandidatePure(threeCandidates, [scored(0, 0.5), scored(1, 0.9)])
 check('a clear win does replace the baseline', gain.chosenIndex === 1 && gain.reason === 'gain')
+
+const incompleteBaseline = selectCandidatePure(threeCandidates.slice(0, 2), [scored(0, undefined), scored(1, 0.99)])
+check('an incomplete-judged baseline is kept (minGain cannot be bypassed)',
+  incompleteBaseline.chosenIndex === 0 && incompleteBaseline.reason === 'baseline')
+check('structural score penalizes padding past the budget',
+  structuralScore(400, 800) === 1 && structuralScore(4000, 800) < structuralScore(400, 800))
+check('structural score penalizes thin candidates', structuralScore(100, 800) === 0.5)
 
 const unscored = selectCandidatePure([candidate('a')], [{ index: 0, source: 'llm', chars: 1, gate: PASS_GATE, error: 'judge-incomplete' }])
 check('an unscored candidate is reported as unscored, never guessed at 0',
@@ -262,5 +301,20 @@ check('a negative-heavy session biases upward and says why',
   feedbackBias({ sessionId: 's', positive: 1, negative: 4, withNote: 0, categories: {}, fetchedAt: 0 }).delta > 0)
 check('a positive-heavy session biases downward',
   feedbackBias({ sessionId: 's', positive: 4, negative: 1, withNote: 0, categories: {}, fetchedAt: 0 }).delta < 0)
+
+// --- 9. judge contract + complete-rate accounting (P-B) ---------------------
+
+const contractSystem = buildJudgeSystem(applicable, 'zh', { outputStyle: 'plain', maxOutputTokens: 800, outputLanguage: 'auto' })
+check('the judge is told the plain shape contract', contractSystem.includes('plain 纯文本'))
+check('the judge is told the length budget', contractSystem.includes('800'))
+check('the judge user message repeats the contract',
+  buildJudgeUser('写简报', '纯文本提示词，内容完整。', 'zh', { outputStyle: 'plain', maxOutputTokens: 800 }).includes('plain 纯文本'))
+
+const completeRun = buildRun([
+  { id: 'a', instructionChars: 5, deterministic: { structural: true, expectations: true, missingRequired: [], leaked: [], outputChars: 10, outputTokens: 5 }, judgeAttempted: true, judge: { scores: [{ id: 'specificity', reason: 'r', score: 4 }], missing: [], fabricated: [], rejected: [], rejectedCount: 0, mean: 4, normalized: 0.75, complete: true }, score: 0.75 },
+  { id: 'b', instructionChars: 5, deterministic: { structural: true, expectations: true, missingRequired: [], leaked: [], outputChars: 10, outputTokens: 5 }, judgeAttempted: true, judge: { scores: [{ id: 'specificity', reason: 'r', score: 1 }], missing: ['economy'], fabricated: [], rejected: [], rejectedCount: 0, mean: undefined, normalized: undefined, complete: false }, score: undefined, error: 'judge-incomplete' },
+], GOLDEN_SET.slice(0, 2), {})
+check('complete rate counts attempted judge calls', completeRun.judgeAttempted === 2 && completeRun.judgeComplete === 1 && completeRun.completeRate === 0.5)
+check('dimension means exclude incomplete reports', completeRun.perDimension.specificity === 4)
 
 console.log(`P10 eval grader: PASS — ${checks.length} check(s) held, golden set ${GOLDEN_SET.length} case(s) / ${core.length} core, ${withReferences.length} reference pair(s) calibrated`)

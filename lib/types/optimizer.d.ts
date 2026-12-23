@@ -108,6 +108,12 @@ export declare class PromptOptimizerService extends Service {
      * restart would be a report about a run nobody can inspect.
      */
     private lastSelection;
+    /**
+     * Active evaluation meter (P-B): while `runEval` runs, model calls and
+     * provider usage accumulate HERE instead of the cumulative stats ledger,
+     * split by who spent them. `kind` is set by the caller about to spend.
+     */
+    private evalMeter;
     /** Debounce timer for state persistence. */
     private persistTimer;
     /** Pending state captured at debounce time. */
@@ -305,7 +311,7 @@ export declare class PromptOptimizerService extends Service {
      * override a golden one by reusing its id).
      *
      * `all` means "every case", so the configured `evalMaxCases` cap does not
-     * apply to it: asking for all 14 golden cases and silently receiving 8 of
+     * apply to it: asking for all golden cases and silently receiving 8 of
      * them is not a cap, it is a lie — and it is exactly what the docs promised
      * against before 1.12.1. An EXPLICIT `maxCases` still wins over `all`, so a
      * caller that wants a bounded slice of everything keeps that ability.
@@ -328,6 +334,17 @@ export declare class PromptOptimizerService extends Service {
         mine?: boolean;
         maxCases?: number;
         signal?: AbortSignal;
+        /**
+         * Explicit local-template mode for this run. Absent → `off`: an eval
+         * measures the meta-prompt, and a local render would measure the
+         * template instead. An explicit value is recorded in the fingerprint.
+         */
+        localTemplate?: 'on' | 'off' | 'hybrid';
+        /**
+         * Explicit candidate count for this run. Absent → 1 (see above); an
+         * explicit value is recorded in the fingerprint.
+         */
+        selectCandidates?: number;
     }): Promise<{
         run: EvalRun;
         comparison: EvalComparison;
@@ -407,9 +424,6 @@ export declare class PromptOptimizerService extends Service {
     formatFeedbackSignals(lang?: 'zh' | 'en'): string;
     /** Fold every ledger into one for the bias calculation. */
     private aggregateFeedback;
-    /** Snapshot of the cumulative usage ledger (for run deltas). */ private usageSnapshot;
-    /** Billed input/output tokens consumed since `before` (from the ledger). */
-    private usageDelta;
     /** Snapshot of the run statistics (观测; copy so callers cannot mutate). */
     getStats(): OptimizeStats;
     /**

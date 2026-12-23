@@ -16,7 +16,7 @@ pnpm test             # vitest run（mock llm，无需真实密钥；文件数�
 pnpm test:coverage    # 真门禁：src 四维 ≥95% + 每文件下限；client/client.js 单设 ratchet 下限（口径见 scripts/check-coverage.mjs）
 pnpm run build        # tsc -p tsconfig.build.json + node scripts/copy-client.mjs（client.js → lib/client.js）
 pnpm preflight        # 门禁 P1–P12；P11 需 --browser-e2e 追加（真浏览器，须在沙箱外跑），P12 文档提示级
-pnpm eval:grader      # 单独跑 P10：构建产物上的判官 + 金标集 + 择优/反馈反向控制自检（88 项）
+pnpm eval:grader      # 单独跑 P10：构建产物上的判官 + 金标集去污染/校准 + 择优/反馈反向控制自检（166 项）
 pnpm e3               # 一次性 Profile 验收：安装 → 启动 → 卸载（须在沙箱外跑）
 pnpm e4               # 设置面真浏览器验收：换证 → 字段渲染 → 写盘（须在沙箱外跑）
 pnpm check:docs       # 文档门禁 P12：语言对标题/互链、链接、脚本名、术语、行宽、单一事实源（提示级；--strict 时阻断，CI 用）
@@ -84,7 +84,7 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 | `src/context.ts` / `cache.ts` / `errors.ts` / `fence.ts` | 上下文采集（说话人标签、丢最旧保最新）/ LRU+TTL 缓存 / 稳定错误码 / 确定性数据围栏 | — |
 | `src/events.ts` | 生命周期事件名 + 载荷里的模型身份：`GenAiSignal`（OTel 规范属性名）与 `ModelRoute`（可移植路由，`reasoningEffort` 走字符串） | **不让宿主类型渗进发布的 `.d.ts`** |
 | `src/judge.ts` | 加权 rubric 判官：`DEFAULT_RUBRIC`、`buildJudgeSystem`/`buildJudgeUser`、`parseJudgeReport`（先理由后分数、整数分、不完整即不采信）、`aggregateJudge` | `resolveRubric` 遇未知维度 id **加载即抛错** |
-| `src/eval.ts` | 评测 harness：`GOLDEN_SET`（14 例 / 8 core）、`checkDeterministic`、`buildRun`/`compareToBaseline`/`formatEvalRun`、`mineSessionInstructions` | **只存长度与分数，指令原文永不入库** |
+| `src/eval.ts` | 评测 harness：`GOLDEN_SET`（26 例 / 8 core / 13 注入探针，held-out）、`checkDeterministic`、`buildRun`/`compareToBaseline`/`formatEvalRun`、`mineSessionInstructions` | **只存长度与分数，指令原文永不入库** |
 | `src/select.ts` | best-of-N 纯排序层：`selectCandidatePure`（门控先行、未超过 `minGain` 保基线）、`scoreCandidates`、`candidateTemperature`（`base + i·0.35`）、`structuralScore` | 判官经回调注入，本文件无宿主依赖 |
 | `src/feedback.ts` | 宿主 `messageFeedback.list` 的只读计数层：`normalizeItem`/`feedbackItems`/`mergeItems`（计数为替换而非累加）、`isStale`（60s TTL）、`feedbackBias` | **备注原文永不复制**——只记 rating、category、是否含备注 |
 | `src/optimizer.ts` | 服务本体 `PromptOptimizerService`：只做编排（状态、校验/截断、重试管线、事件、路由） | 失败返回原文+错误说明**不 throw**；`judgeRoute === undefined` 是「跑不跑判官」的唯一开关 |
@@ -151,7 +151,7 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 | **门控** | candidate gate | 结构校验 + 注入金丝雀检查，决定**候选资格** |
 | **门禁** | preflight gate | 发版前必跑的检查步骤 P1–P12 |
 | 判官 | judge | 给候选/用例打分的 LLM 角色 |
-| 金标集 | golden set | 内置评测用例集（14 例，8 例 core） |
+| 金标集 | golden set | 内置评测用例集（26 例，8 例 core，13 例注入探针；held-out，与示例/场景骨架 containment <0.45） |
 | 元提示词 / 角色文档 | meta-prompt / role document | 驱动优化的系统提示词 |
 | 画像 | profile | 情境感知产出的角色 / 任务 / 目标三份描述 |
 | 护栏 | guardrail | 阻止指令或上下文被当作指令执行的约束 |

@@ -324,7 +324,7 @@ export interface Config {
   /** Stream early-stop: single chunk growth threshold considered "tail" (default 24, since 1.4.5). */
   earlyStopTailGrowth?: number
   /**
-   * Auto-adaptation engine (self-iteration, default off). When enabled, the
+   * Auto-adaptation engine (self-iteration, default on). When enabled, the
    * optimizer tracks usage patterns (episode log) and automatically adjusts
    * profile, local template mode, and temperature based on user behavior.
    * Adaptation kicks in only after `minAdaptEpisodes` (default 10) episodes.

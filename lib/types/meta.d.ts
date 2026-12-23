@@ -81,6 +81,41 @@ export declare function matchScene(query: string): TaskSubtype | undefined;
 import { type TemplateSet } from './templates.js';
 import type { PromptExample } from './config.js';
 import { type GoalDrift, type SituationProfile, type SituationProfileLevel, type TaskSubtype } from './situation.js';
+/**
+ * 过配门控（A1，1.6.8）：内置示例与原始指令主题几乎重合时不再注入该示例。
+ * 根因实测：推拿文案指令命中为其定制的孪生示例后，输出逐字搬运示例内容
+ * （「先梳理核心亮点，再分层叙述…」）——示例越像输入，克隆压力越大，
+ * 「不要照抄」免责声明压不过 few-shot 模仿。判定用双条件，缺一不判过配：
+ * 1. 覆盖率：|bigrams(示例input) ∩ bigrams(指令)| / |bigrams(示例input)| ≥ 阈值。
+ *    不用 Jaccard——它会被长指令稀释（推拿对实测仅 ≈0.17，无法区分）；
+ *    覆盖率直接衡量「示例被指令覆盖了多少」（推拿对 ≈0.56，无关对 <0.2）。
+ * 2. 长度比：指令长度 > 示例 input × 比例阈值。指令携带了示例没有的细节时，
+ *    示例只剩预制的内容决策，与用户需求纯竞争；而「帮我做一份融资路演PPT」
+ *    这类与示例逐字一致的短语变体（长度比 ≈1）是刻意编码的理想结构，必须保留。
+ */
+/**
+ * The containment threshold shared by the overfit gate below and the eval
+ * decontamination gate (`eval.ts` `contaminationViolations`): one number, so
+ * "too close to a built-in example" means the same thing at injection time
+ * and at measurement time.
+ */
+export declare const EXAMPLE_CONTAINMENT_THRESHOLD = 0.45;
+/**
+ * Every built-in few-shot example INPUT (both languages, task-type and
+ * subtype pairs), de-duplicated and frozen. Exported read-only for the eval
+ * decontamination gate: a golden-set instruction that restates one of these
+ * measures memorized example output, not the meta-prompt.
+ */
+export declare const BUILTIN_EXAMPLE_INPUTS: readonly string[];
+/**
+ * Every scene-reference text injected into the meta-prompt (role library +
+ * sub-topic skeletons, both languages), frozen. The scene block is injected
+ * even in plain style, so it is a contamination source for the golden set
+ * exactly like the few-shot examples are.
+ */
+export declare const SCENE_REFERENCE_TEXTS: readonly string[];
+/** All built-in texts a golden-set instruction must stay clear of. */
+export declare const EVAL_CONTAMINATION_SOURCES: readonly string[];
 export { DEFAULT_TEMPLATES, META_ITERATE, META_ITERATE_EN, META_PROMPT, META_PROMPT_EN, validateTemplateSet } from './templates.js';
 export type { TemplateSet } from './templates.js';
 export declare function isCompactInstruction(input: string): boolean;

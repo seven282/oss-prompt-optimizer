@@ -14,6 +14,8 @@
  * @module select
  */
 
+import { estimateTokens } from './validate.js'
+
 /**
  * Score range used by the judge protocol (1–5). Kept here so a caller can
  * sanity-check a `score` without importing the judge module.
@@ -135,22 +137,29 @@ export interface SelectOptions {
   minGain?: number
   /** Judge callback; absent = structural selection only. */
   judge?: CandidateJudgeFn
+  /** Soft length budget in tokens for the structural fallback score. */
+  budgetTokens?: number
 }
 
 /** Deterministic gate callback: one candidate → its verdict. */
 export type CandidateGateFn = (candidate: Candidate) => CandidateGate
 
 /**
- * Structural fallback score, used when no judge runs (`selectJudge: false` or
- * a judge failure): among candidates that passed the same gate, the longer one
- * carries more of the model's output — the cheapest honest tie-break. It is
- * deliberately NOT the model's token count: this layer must stay free, and
- * `scale` maps characters into the same 0–1 band the judge produces so the two
- * are comparable numbers rather than two different units.
+ * Structural fallback score, used when no judge runs (`selectJudge: false`):
+ * budget-aware, so it agrees with the economy dimension instead of rewarding
+ * padding. `units` is the candidate's estimated token count and `budget` the
+ * soft length budget (`outputLengthMaxTokens`, default 800): the band from
+ * a quarter of the budget up to the budget scores 1 (enough substance, no
+ * stuffing), shorter candidates are penalized linearly for thinness, and
+ * over-budget candidates decay linearly to 0 at twice the budget. Length
+ * past the budget never scores higher than length inside it.
  */
-export function structuralScore(chars: number, scale = 2000): number {
-  if (!Number.isFinite(chars) || chars <= 0) return 0
-  return Math.min(1, chars / scale)
+export function structuralScore(units: number, budget = 800): number {
+  if (!Number.isFinite(units) || units <= 0) return 0
+  const cap = Number.isFinite(budget) && budget > 0 ? budget : 800
+  if (units < cap / 4) return units / (cap / 4)
+  if (units <= cap) return 1
+  return Math.max(0, 1 - (units - cap) / cap)
 }
 
 /**
@@ -180,16 +189,19 @@ export function selectCandidatePure(
   const baseline = scores[0]
   const baselineEligible = eligible(baseline)
   const best = pickBest(scored)
-  // `gain` is a claim about MEASURED quality, so it needs a score to compare:
-  // either the baseline was measured and the winner beat it by `minGain`, or
-  // the baseline is eligible but UNMEASURED (a judge failure is not evidence
-  // that it was good). A baseline that failed the gate is not a baseline to
-  // beat — the winner is merely the survivor, and the reason says so.
+  // `gain` is a claim about MEASURED quality, so it needs two complete
+  // measurements to compare: the baseline was scored and the winner beat it
+  // by `minGain`. An eligible but UNSCORED baseline (judge incomplete/error)
+  // keeps the result — letting a scored challenger win by default would let
+  // an incomplete judge bypass `minGain` entirely. A baseline that failed
+  // the gate is not a baseline to beat — the winner is merely the survivor,
+  // and the reason says so.
   const beatsBaseline = best !== undefined
     && best.index !== 0
     && best.score !== undefined
     && baselineEligible
-    && (baseline?.score === undefined || best.score - baseline.score >= minGain)
+    && baseline?.score !== undefined
+    && best.score - baseline.score >= minGain
   // The winner search, in order: a preferred scored candidate; else the
   // baseline when it is eligible; else the first gate-passing candidate — a
   // candidate the judge could not score is still a candidate, and the
@@ -251,7 +263,7 @@ export async function scoreCandidates(
   const judged = await Promise.all(gated.map(async (entry): Promise<CandidateScore> => {
     const { candidate, ...base } = entry
     if (!base.gate?.passed) return { ...base, error: 'gate-failed' }
-    if (options.judge === undefined) return { ...base, score: structuralScore(candidate.prompt.length) }
+    if (options.judge === undefined) return { ...base, score: structuralScore(estimateTokens(candidate.prompt), options.budgetTokens) }
     let verdict: CandidateJudge | undefined
     try {
       verdict = await options.judge(candidate)

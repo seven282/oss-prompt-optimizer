@@ -9,13 +9,17 @@
  */
 /** FNV-1a 32-bit hash → 8-hex string. Deterministic, dependency-free (non-security). */
 export declare function fnv1a(text: string): string;
-/**
- * Jaccard similarity over character bigrams (0..1). Works well for both CJK
- * and Latin text; used by the near-miss warm start (阶段 1A): when an exact
- * cache hit is impossible, a similar cached instruction can seed the
- * re-optimization instead of starting from scratch.
- */
 export declare function bigramJaccard(a: string, b: string): number;
+/**
+ * Containment of `source` inside `target`: the share of the source's token
+ * bigrams that also occur in the target (0..1). Unlike Jaccard it is not
+ * diluted by a long target, which is exactly the question both the few-shot
+ * overfit gate (`meta.ts`) and the eval decontamination gate (`eval.ts`)
+ * ask: "how much of this known text is already inside that instruction?"
+ * No length exemption lives here — callers that want one must state it
+ * themselves.
+ */
+export declare function bigramContainment(source: string, target: string): number;
 /** Cache bounds. `maxEntries <= 0` disables storage; `ttlMs <= 0` disables expiry. */
 export interface OptimizeCacheOptions {
     maxEntries: number;

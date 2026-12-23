@@ -298,3 +298,45 @@ describe('judge branch matrix', () => {
     expect(report.scores.map((score) => score.id)).toEqual(['clarity', 'economy'])
   })
 })
+
+describe('judge contract (P-B shape / budget / language)', () => {
+  it('tells the judge plain forbids headings and must not penalize missing sections', () => {
+    const contract = { outputStyle: 'plain' as const, maxOutputTokens: 800, outputLanguage: 'auto' }
+    const system = buildJudgeSystem(APPLICABLE, 'zh', contract)
+    expect(system).toContain('plain 纯文本')
+    expect(system).toContain('不得因缺少段落标题扣分')
+    expect(system).toContain('长度预算')
+    expect(system).toContain('800')
+    expect(system).toContain('跟随原始指令的语言')
+    const user = buildJudgeUser('写简报', '纯文本提示词，内容完整可执行。', 'zh', contract)
+    expect(user).toContain('plain 纯文本')
+    expect(user).toContain('800')
+  })
+
+  it('states the sections and RTG contracts in English with a pinned language', () => {
+    const sections = buildJudgeSystem(APPLICABLE, 'en', { outputStyle: 'sections', maxOutputTokens: 0, outputLanguage: 'English' })
+    expect(sections).toContain('four sections headed ## Role')
+    expect(sections).toContain('pinned to English')
+    expect(sections).not.toContain('Length budget')
+    const rtg = buildJudgeUser('write it', 'Role: writer', 'en', { outputStyle: 'role-task-goal', outputLanguage: 'auto' })
+    expect(rtg).toContain('three labeled lines')
+    expect(rtg).toContain('follows the raw instruction')
+  })
+
+  it('states the contract in Chinese for sections/RTG and a pinned language', () => {
+    const sections = buildJudgeSystem(APPLICABLE, 'zh', { outputStyle: 'sections', outputLanguage: '中文' })
+    expect(sections).toContain('形态契约：四段')
+    expect(sections).toContain('输出语言：固定为 中文')
+    const rtg = buildJudgeSystem(APPLICABLE, 'zh', { outputStyle: 'role-task-goal' })
+    expect(rtg).toContain('三行标签')
+    expect(rtg).toContain('跟随原始指令的语言')
+    const enFollow = buildJudgeSystem(APPLICABLE, 'en', { outputStyle: 'plain', maxOutputTokens: 400 })
+    expect(enFollow).toContain('Length budget: at most 400 tokens')
+    expect(enFollow).toContain('follows the raw instruction')
+  })
+
+  it('omits the contract block entirely when no contract is given', () => {
+    expect(buildJudgeSystem(APPLICABLE, 'zh')).not.toContain('形态契约')
+    expect(buildJudgeUser('写简报', '纯文本。', 'zh')).not.toContain('形态契约')
+  })
+})

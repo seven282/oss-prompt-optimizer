@@ -37,11 +37,12 @@ describe('cloneEvalRun', () => {
     totalScore: 7,
     avgScore: 3.5,
     perDimension: { accuracy: 3.5 },
+    calls: { optimizer: 2, judge: 1, select: 0, total: 3 },
     results: [
       {
         caseId: 'c1',
         deterministic: { passed: true, missingRequired: ['x'], leaked: ['y'] },
-        judge: { scores: [{ dimension: 'accuracy', score: 4 }], missing: ['m'], fabricated: ['f'] },
+        judge: { scores: [{ dimension: 'accuracy', score: 4 }], missing: ['m'], fabricated: ['f'], rejected: ['r'] },
       },
     ],
   } as unknown as EvalRun
@@ -53,12 +54,16 @@ describe('cloneEvalRun', () => {
     clone.results[0]!.judge!.scores[0].score = 1
     clone.results[0]!.judge!.missing.push('z')
     clone.results[0]!.judge!.fabricated.push('z')
+    clone.results[0]!.judge!.rejected.push('z')
+    clone.calls!.total = 99
     clone.perDimension.accuracy = 0
     expect(run.results[0].deterministic.missingRequired).toEqual(['x'])
     expect(run.results[0].deterministic.leaked).toEqual(['y'])
     expect(run.results[0].judge!.scores[0].score).toBe(4)
     expect(run.results[0].judge!.missing).toEqual(['m'])
     expect(run.results[0].judge!.fabricated).toEqual(['f'])
+    expect(run.results[0].judge!.rejected).toEqual(['r'])
+    expect(run.calls!.total).toBe(3)
     expect(run.perDimension.accuracy).toBe(3.5)
   })
 })

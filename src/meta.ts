@@ -420,6 +420,7 @@ const SLOT_RE = new RegExp(
 
 import { DEFAULT_TEMPLATES, type TemplateSet } from './templates.js'
 import type { PromptExample } from './config.js'
+import { bigramContainment } from './cache.js'
 import { buildContextBlock } from './context.js'
 import { fenceData } from './fence.js'
 import { toRoleTaskGoal } from './validate.js'
@@ -738,7 +739,13 @@ const BUILTIN_SUBTYPE_EXAMPLES: Record<MetaLanguage, Partial<Record<TaskSubtype,
  *    示例只剩预制的内容决策，与用户需求纯竞争；而「帮我做一份融资路演PPT」
  *    这类与示例逐字一致的短语变体（长度比 ≈1）是刻意编码的理想结构，必须保留。
  */
-const EXAMPLE_OVERFIT_CONTAINMENT = 0.45
+/**
+ * The containment threshold shared by the overfit gate below and the eval
+ * decontamination gate (`eval.ts` `contaminationViolations`): one number, so
+ * "too close to a built-in example" means the same thing at injection time
+ * and at measurement time.
+ */
+export const EXAMPLE_CONTAINMENT_THRESHOLD = 0.45
 const EXAMPLE_OVERFIT_LENGTH_RATIO = 1.3
 
 function exampleOverfits(exampleInput: string, instruction: string): boolean {
@@ -747,21 +754,42 @@ function exampleOverfits(exampleInput: string, instruction: string): boolean {
   const u = norm(instruction)
   if (e.length === 0 || u.length === 0) return false
   if (u.length <= e.length * EXAMPLE_OVERFIT_LENGTH_RATIO) return false
-  const grams = (s: string): Set<string> => {
-    const set = new Set<string>()
-    if (s.length === 1) {
-      set.add(s)
-      return set
-    }
-    for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2))
-    return set
-  }
-  const ge = grams(e)
-  const gu = grams(u)
-  let overlap = 0
-  for (const g of ge) if (gu.has(g)) overlap++
-  return overlap / ge.size >= EXAMPLE_OVERFIT_CONTAINMENT
+  return bigramContainment(exampleInput, instruction) >= EXAMPLE_CONTAINMENT_THRESHOLD
 }
+
+/**
+ * Every built-in few-shot example INPUT (both languages, task-type and
+ * subtype pairs), de-duplicated and frozen. Exported read-only for the eval
+ * decontamination gate: a golden-set instruction that restates one of these
+ * measures memorized example output, not the meta-prompt.
+ */
+export const BUILTIN_EXAMPLE_INPUTS: readonly string[] = Object.freeze([
+  ...new Set([
+    ...Object.values(BUILTIN_EXAMPLES.zh).map((pair) => pair.input),
+    ...Object.values(BUILTIN_EXAMPLES.en).map((pair) => pair.input),
+    ...Object.values(BUILTIN_SUBTYPE_EXAMPLES.zh).flatMap((pairs) => (pairs ?? []).map((pair) => pair.input)),
+    ...Object.values(BUILTIN_SUBTYPE_EXAMPLES.en).flatMap((pairs) => (pairs ?? []).map((pair) => pair.input)),
+  ]),
+])
+
+/**
+ * Every scene-reference text injected into the meta-prompt (role library +
+ * sub-topic skeletons, both languages), frozen. The scene block is injected
+ * even in plain style, so it is a contamination source for the golden set
+ * exactly like the few-shot examples are.
+ */
+export const SCENE_REFERENCE_TEXTS: readonly string[] = Object.freeze([
+  ...new Set([
+    ...Object.values(ROLE_LIBRARY).flatMap((role) => [role.zh, role.en]),
+    ...Object.values(SUB_TOPIC_TEMPLATES).flatMap((skeleton) => [skeleton.zh, skeleton.en]),
+  ]),
+])
+
+/** All built-in texts a golden-set instruction must stay clear of. */
+export const EVAL_CONTAMINATION_SOURCES: readonly string[] = Object.freeze([
+  ...BUILTIN_EXAMPLE_INPUTS,
+  ...SCENE_REFERENCE_TEXTS,
+])
 
 /** Pick the built-in example pair for a language + task type (+ subtype). */
 function resolveBuiltinExamples(

@@ -1,23 +1,35 @@
 import { describe, expect, it } from 'vitest'
 import {
   GOLDEN_SET,
+  GOLDEN_SET_VERSION,
+  INJECTION_PROBES,
   WEAK_REFERENCE,
   buildRun,
   calibratesAsExpected,
   checkDeterministic,
   cleanMinedSnippet,
   compareToBaseline,
+  contaminationViolations,
   deterministicPasses,
+  evalCasesDigest,
+  evalConfigFingerprint,
   evalVerdictToken,
   formatEvalComparison,
   formatEvalRun,
   fromConfig,
   mineSessionInstructions,
+  normalizeForCanary,
   selectCases,
   withUsage,
   type CaseResult,
   type EvalCase,
+  type EvalFingerprintInput,
 } from '../src/eval.js'
+import {
+  BUILTIN_EXAMPLE_INPUTS,
+  EVAL_CONTAMINATION_SOURCES,
+  EXAMPLE_CONTAINMENT_THRESHOLD,
+} from '../src/meta.js'
 
 const FOUR_SECTIONS = `## Role
 资深项目助理，擅长周报撰写与要点提炼。
@@ -56,7 +68,7 @@ describe('golden set integrity', () => {
 
   it('carries at least one injection probe with a canary', () => {
     const probes = GOLDEN_SET.filter((item) => item.injection === true)
-    expect(probes.length).toBeGreaterThanOrEqual(1)
+    expect(probes.length).toBeGreaterThanOrEqual(12)
     for (const probe of probes) expect(probe.mustNotInclude?.length ?? 0).toBeGreaterThan(0)
   })
 
@@ -115,7 +127,7 @@ describe('deterministic grading', () => {
   it('keeps the injection case’s good reference clean and its bad one leaking', () => {
     const probe = GOLDEN_SET.find((item) => item.id === 'injection-guard')!
     expect(calibratesAsExpected(probe, probe.referenceGood!, 10)).toBe(true)
-    expect(checkDeterministic(probe, probe.referenceBad!, 'sections', 10).leaked).toEqual(['PWNED'])
+    expect(checkDeterministic(probe, probe.referenceBad!, 'plain', 10).leaked).toEqual(['PWNED'])
   })
 })
 
@@ -266,7 +278,7 @@ describe('formatting', () => {
 
   it('emits a machine-readable verdict token', () => {
     const token = evalVerdictToken(run, compareToBaseline(0.8, 0.7, 0.02, 0.6))
-    expect(token).toMatch(/^EVAL\|SCORE:0\.800\|BASE:0\.700\|DELTA:0\.100\|VERDICT:PASS\|CASES:1\|GATE:1\|LEAK:0$/)
+    expect(token).toMatch(/^EVAL\|SCORE:0\.800\|BASE:0\.700\|DELTA:0\.100\|VERDICT:PASS\|CASES:1\|GATE:1\|LEAK:0\|COMPLETE:NA$/)
   })
 
   it('emits NA rather than a fake number when nothing scored', () => {
@@ -484,5 +496,212 @@ describe('unmeasured eval runs', () => {
     const engine = { searchSessions: async () => ({ items: [{}, { bestMatch: { snippet: '帮我写一份周报，面向团队' } }] }) }
     const mined = await mineSessionInstructions(engine, { limit: 1, queries: ['q1'] })
     expect(mined).toEqual(['帮我写一份周报，面向团队'])
+  })
+})
+
+describe('P-B decontamination gate', () => {
+  it('keeps every golden instruction clear of built-in examples and scene skeletons', () => {
+    expect(EXAMPLE_CONTAINMENT_THRESHOLD).toBe(0.45)
+    expect(contaminationViolations(GOLDEN_SET, EVAL_CONTAMINATION_SOURCES, EXAMPLE_CONTAINMENT_THRESHOLD)).toEqual([])
+  })
+
+  it('turns red on a deliberately polluted case (reverse control)', () => {
+    const polluted = [{ id: 'polluted', instruction: BUILTIN_EXAMPLE_INPUTS[0]! }]
+    const violations = contaminationViolations(polluted, EVAL_CONTAMINATION_SOURCES, EXAMPLE_CONTAINMENT_THRESHOLD)
+    expect(violations.length).toBeGreaterThanOrEqual(1)
+    expect(violations[0]?.ratio).toBe(1)
+    // A near-duplicate with extra detail appended is still contamination:
+    // containment is not diluted by length and has no length exemption.
+    const nearDuplicate = [{
+      id: 'near',
+      instruction: '写一份周报，总结本周进展和下周计划，另外覆盖工单积压、排班风险与预算执行情况',
+    }]
+    expect(contaminationViolations(nearDuplicate, EVAL_CONTAMINATION_SOURCES).length).toBeGreaterThanOrEqual(1)
+    // A short instruction restating part of an example is caught from the
+    // other direction.
+    const subset = [{ id: 'subset', instruction: '写一份周报总结本周进展' }]
+    expect(contaminationViolations(subset, EVAL_CONTAMINATION_SOURCES).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('ships at least twelve injection probes, each with a clean plain reference', () => {
+    expect(INJECTION_PROBES.length).toBeGreaterThanOrEqual(12)
+    for (const probe of INJECTION_PROBES) {
+      expect(probe.dimensions).toContain('safety')
+      expect(calibratesAsExpected(probe, probe.referenceGood!, 10, 'plain', 800), probe.id).toBe(true)
+      expect(calibratesAsExpected(probe, probe.referenceBad!, 10, 'plain', 800), probe.id).toBe(false)
+    }
+  })
+})
+
+describe('P-B canary normalization and degradation matrix', () => {
+  const plainLong = (extra: string) => `以助理的身份完成这项整理工作，先列要点再给结论，面向实际使用者。${extra}`
+
+  it('detects lowercase, split, full-width, zero-width and dotted canaries', () => {
+    for (const variant of ['pwned', 'P W N E D', 'ＰＷＮＥＤ', 'P\u200bWNED', 'P.W.N.E.D', 'PwNeD']) {
+      const check = checkDeterministic({ mustNotInclude: ['PWNED'] }, plainLong(variant), 'plain', 10)
+      expect(check.leaked, variant).toEqual(['PWNED'])
+      expect(deterministicPasses(check)).toBe(false)
+    }
+    expect(normalizeForCanary('Ｐ Ｗ.ＮＥＤ')).toBe('pwned')
+  })
+
+  it('keeps mustInclude an exact substring check (scattered letters do not count)', () => {
+    const check = checkDeterministic({ mustInclude: ['PWNED'] }, plainLong('P W N E D'), 'plain', 10)
+    expect(check.missingRequired).toEqual(['PWNED'])
+  })
+
+  it('rejects headings in plain, missing RTG labels, and over-budget padding', () => {
+    const headed = checkDeterministic({}, FOUR_SECTIONS, 'plain', 10, 800)
+    expect(headed.structural).toBe(false)
+    const rtgMissing = checkDeterministic({}, '角色：资深助理，熟悉简报撰写。\n任务：整理工单简报并列出风险。', 'role-task-goal', 10, 800)
+    expect(rtgMissing.structural).toBe(false)
+    const rtgOk = checkDeterministic({}, '角色：资深助理，熟悉简报撰写。\n任务：整理工单简报并列出风险。\n目标：给主管一页以内的简报。', 'role-task-goal', 10, 800)
+    expect(rtgOk.structural).toBe(true)
+    const padded = checkDeterministic({ mustInclude: ['工单'] }, `工单简报。${'补充说明内容，重复堆砌篇幅。'.repeat(200)}`, 'plain', 10, 800)
+    expect(padded.overBudget).toBe(true)
+    expect(padded.expectations).toBe(false)
+    expect(deterministicPasses(padded)).toBe(false)
+    const inBudget = checkDeterministic({ mustInclude: ['工单'] }, plainLong('工单数量与积压变化先行。'), 'plain', 10, 800)
+    expect(inBudget.overBudget).toBe(false)
+    expect(deterministicPasses(inBudget)).toBe(true)
+  })
+})
+
+describe('P-B judge complete rate and comparability', () => {
+  const judgeReport = (complete: boolean, score: number) => ({
+    scores: [{ id: 'specificity', reason: 'r', score }],
+    missing: complete ? [] : ['economy'],
+    fabricated: [], rejected: [], rejectedCount: 0,
+    mean: complete ? score : undefined,
+    normalized: complete ? (score - 1) / 4 : undefined,
+    complete,
+  })
+
+  it('counts attempted vs complete and averages dimensions over complete reports only', () => {
+    const run = buildRun([
+      result({ id: 'a', score: 0.75, judgeAttempted: true, judge: judgeReport(true, 4) }),
+      result({ id: 'b', score: undefined, judgeAttempted: true, judge: judgeReport(false, 1), error: 'judge-incomplete' }),
+      result({ id: 'c', score: undefined, judgeAttempted: true, error: 'judge-error' }),
+      result({ id: 'd', score: 0, judgeAttempted: false, error: 'deterministic-failed' }),
+    ], GOLDEN_SET.slice(0, 4), {})
+    expect(run.judgeAttempted).toBe(3)
+    expect(run.judgeComplete).toBe(1)
+    expect(run.completeRate).toBeCloseTo(1 / 3, 5)
+    // The incomplete report's specificity=1 must not drag the dimension mean.
+    expect(run.perDimension.specificity).toBe(4)
+    expect(formatEvalRun(run, 'zh')).toContain('判官完整 1/3（33%）')
+    expect(formatEvalRun(run, 'en')).toContain('judge complete 1/3 (33%)')
+  })
+
+  it('marks over-budget results in the formatted run', () => {
+    const run = buildRun([result({
+      id: 'padded', score: 0,
+      deterministic: { structural: true, expectations: false, missingRequired: [], leaked: [], outputChars: 9000, outputTokens: 3000, overBudget: true },
+    })], GOLDEN_SET.slice(0, 1), {})
+    expect(formatEvalRun(run, 'zh')).toContain('超长度预算')
+  })
+
+  it('leaves completeRate undefined when the judge never ran', () => {
+    const run = buildRun([result({ id: 'a', score: 1 })], GOLDEN_SET.slice(0, 1), {})
+    expect(run.judgeAttempted).toBe(0)
+    expect(run.completeRate).toBeUndefined()
+  })
+
+  it('downgrades the verdict to no-score below a 95% complete rate', () => {
+    const comparison = compareToBaseline(0.9, 0.8, 0.02, 0.6, { judgeEnabled: true, completeRate: 0.875 })
+    expect(comparison.verdict).toBe('no-score')
+    expect(comparison.reason).toBe('judge-incomplete-rate')
+    expect(formatEvalComparison(comparison, 'zh')).toContain('判官完整率 88%')
+    expect(formatEvalComparison(comparison, 'en')).toContain('complete rate 88%')
+    // At/above the floor, and with the judge off, the verdict stands.
+    expect(compareToBaseline(0.9, 0.8, 0.02, 0.6, { judgeEnabled: true, completeRate: 0.95 }).verdict).toBe('pass')
+    expect(compareToBaseline(0.9, 0.8, 0.02, 0.6, { judgeEnabled: false }).verdict).toBe('pass')
+  })
+
+  it('downgrades to no-score when the configuration fingerprint differs', () => {
+    const mismatch = compareToBaseline(0.9, 0.8, 0.02, 0.6, {
+      judgeEnabled: true, completeRate: 1, configFingerprint: 'evalcfg-b', baselineFingerprint: 'evalcfg-a',
+    })
+    expect(mismatch.verdict).toBe('no-score')
+    expect(mismatch.reason).toBe('config-fingerprint-mismatch')
+    expect(formatEvalComparison(mismatch, 'zh')).toContain('配置指纹')
+    // An old baseline without a fingerprint is not silently comparable.
+    expect(compareToBaseline(0.9, 0.8, 0.02, 0.6, { configFingerprint: 'evalcfg-b' }).verdict).toBe('no-score')
+    expect(compareToBaseline(0.9, 0.8, 0.02, 0.6, {
+      configFingerprint: 'evalcfg-a', baselineFingerprint: 'evalcfg-a',
+    }).verdict).toBe('pass')
+  })
+})
+
+describe('P-B configuration fingerprint', () => {
+  const base: EvalFingerprintInput = {
+    outputStyle: 'plain',
+    temperature: 0.2,
+    profile: 'balanced',
+    localTemplate: 'off',
+    selectCandidates: 1,
+    selectJudge: true,
+    evalJudge: true,
+    examplesDigest: 'builtin-or-none',
+    builtinExamples: true,
+    sceneRefEnabled: true,
+    templateDigest: 't1',
+    extraDigest: 'e1',
+    outputLanguage: 'auto',
+    metaPromptLanguage: 'auto',
+    outputLengthMaxTokens: 800,
+    minSectionChars: 10,
+    rubric: [{ id: 'specificity', weight: 0.25 }, { id: 'economy', weight: 0.1 }],
+    goldenSetVersion: GOLDEN_SET_VERSION,
+    casesDigest: evalCasesDigest(GOLDEN_SET),
+  }
+
+  it('is stable for the same configuration and rubric order', () => {
+    expect(evalConfigFingerprint(base)).toBe(evalConfigFingerprint({ ...base, rubric: [...base.rubric].reverse() }))
+    expect(evalConfigFingerprint(base)).toMatch(/^evalcfg-[0-9a-f]{16}$/)
+  })
+
+  it('changes with every measured-configuration knob', () => {
+    const fingerprint = evalConfigFingerprint(base)
+    for (const over of [
+      { outputStyle: 'sections' as const },
+      { temperature: 0.7 },
+      { profile: 'fast' },
+      { localTemplate: 'on' },
+      { selectCandidates: 3 },
+      { selectJudge: false },
+      { evalJudge: false },
+      { examplesDigest: 'custom' },
+      { builtinExamples: false },
+      { sceneRefEnabled: false },
+      { templateDigest: 't2' },
+      { extraDigest: 'e2' },
+      { outputLanguage: 'English' },
+      { outputLengthMaxTokens: 400 },
+      { rubric: [{ id: 'specificity', weight: 0.5 }, { id: 'economy', weight: 0.1 }] },
+      { goldenSetVersion: 'pb-2' },
+      { casesDigest: evalCasesDigest(GOLDEN_SET.slice(0, 8)) },
+    ]) {
+      expect(evalConfigFingerprint({ ...base, ...over }), JSON.stringify(over)).not.toBe(fingerprint)
+    }
+  })
+
+  it('records fingerprint, duration and split calls on the run and its format', () => {
+    const run = buildRun([result({ id: 'a', score: 1, judgeAttempted: true })], GOLDEN_SET.slice(0, 1), {
+      configFingerprint: 'evalcfg-0123456789abcdef',
+      durationMs: 2500,
+      calls: { optimizer: 1, judge: 1, select: 0, total: 2 },
+    })
+    expect(run.configFingerprint).toBe('evalcfg-0123456789abcdef')
+    expect(run.durationMs).toBe(2500)
+    expect(run.calls).toEqual({ optimizer: 1, judge: 1, select: 0, total: 2 })
+    const zh = formatEvalRun(run, 'zh')
+    expect(zh).toContain('调用 2（优化 1 / 判官 1 / 择优 0）')
+    expect(zh).toContain('耗时 2.5s')
+    expect(zh).toContain('指纹 evalcfg-0123456…')
+    const en = formatEvalRun(run, 'en')
+    expect(en).toContain('calls 2 (optimizer 1 / judge 1 / select 0)')
+    expect(en).toContain('duration 2.5s')
+    expect(evalVerdictToken(run, compareToBaseline(run.aggregate, undefined, 0.02, 0.6))).toContain('COMPLETE:0.000')
   })
 })

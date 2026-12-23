@@ -204,7 +204,7 @@ the hot path is byte-identical to before.
 |---|---|---|---|
 | `evalThreshold` | number 0–1 | `0.6` | Composite-score threshold; below it the run is reported as `below-threshold` |
 | `evalRegressionTolerance` | number 0–1 | `0.02` | How far below the baseline counts as a regression. **A regression is judged before a below-threshold score** (direction first, absolute value second) |
-| `evalMaxCases` | number | `8` | Case cap for `run` **without** `--all` (`0` = no cap, all core cases). The default runs the core subset so two runs measure the same cases. ⚠️ `--all` means "every case" and is therefore **not subject to this cap** (since 1.12.1; before that `--all` was a no-op under the default config and the six non-core cases never ran). An explicit `maxCases` from the caller still wins over both |
+| `evalMaxCases` | number | `8` | Case cap for `run` **without** `--all` (`0` = no cap, all core cases). The default runs the core subset so two runs measure the same cases. ⚠️ `--all` means "every case" and is therefore **not subject to this cap** (since 1.12.1; before that `--all` was a no-op under the default config and the non-core cases never ran). An explicit `maxCases` from the caller still wins over both |
 | `evalJudge` | boolean | `true` | Enable the LLM judge. `false` runs the deterministic layer only (structural gate + expected substrings), fully offline with no extra calls |
 | `evalJudgeProvider` | string | — | Judge model route (must be configured together with `evalJudgeModel`, otherwise loading throws). When unset it reuses the optimizer route; **a different model is recommended** to avoid self-preference bias |
 | `evalJudgeModel` | string | — | Judge model id (see above) |
@@ -221,13 +221,30 @@ The state file `~/.dsh/oss-prompt-optimizer/state.json` keeps the last ten evalu
 baseline (`evalRuns` / `evalBaseline`). Older state files without those fields are treated as empty
 rather than discarding existing statistics.
 
+**Comparability (1.13.9)**: the golden set (26 cases: 8 core + 13 injection probes covering
+case/split/full-width/fake-label variants; canary checks are case-insensitive with full-width and
+whitespace normalization, while `mustInclude` stays an exact substring) is held out from the
+built-in example inputs and scene skeletons, guarded by a containment gate (threshold 0.45, no
+length exemption) in the tests and preflight P10. Every run records the judge complete rate
+(`judgeAttempted`/`judgeComplete`/`completeRate`), a configuration fingerprint (style, temperature,
+profile, local template, selection, example/template hashes, output language, length budget,
+rubric weights, golden-set version and case hash), duration, and split call counts
+(optimizer/judge/select). With the judge on and a complete rate below 95%, or a fingerprint that
+differs from the baseline, the verdict downgrades to `no-score` with the reason — not comparable
+is neither a pass nor a regression. Eval runs isolated: no cache, episode, stats, or event writes,
+no `autoAdapt`/learning/feedback-bias/user-override drift, local template `off` and one candidate
+by default (explicitly enabling either is fingerprinted); real `optimize` behaviour is unchanged.
+The judge prompt carries the current shape contract, length budget, and output language, and
+over-budget padding is penalized both deterministically (beyond 1.5x the budget) and in the
+`economy` dimension.
+
 ## Candidate selection and host feedback (1.12.0)
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `selectCandidates` | number 1–5 | `1` | best-of-N candidate count. `1` (default) is the historical behaviour at zero extra cost; `> 1` generates N candidates for one instruction (temperature `base + i·0.35`, capped at 2) and keeps the best. Cost and latency rise linearly; `/optimize --select` shows the last result |
 | `selectMinGain` | number 0–1 | `0.05` | Minimum lead required to replace the first candidate. A tie or a thin lead always **keeps the first candidate**, so selection can never make the common case worse |
-| `selectJudge` | boolean | `true` | Whether to rank candidates with the judge (the 1.11.0 rubric). `false` costs no extra calls and degrades to a structural heuristic (longer wins). **Independent of** the evaluation's `evalJudge` |
+| `selectJudge` | boolean | `true` | Whether to rank candidates with the judge (the 1.11.0 rubric). `false` costs no extra calls and degrades to a budget-aware structural heuristic (in-band highest; thin and over-budget padded candidates are penalized); an incompletely judged candidate cannot bypass `selectMinGain`, and an unscored baseline is kept. **Independent of** the evaluation's `evalJudge` |
 | `feedbackAdapt` | boolean | `true` | Whether to read the host's `messageFeedback` and turn it into a sampling-temperature bias (≥50% negative → +0.1; ≤20% → −0.1; inactive below 3 samples). **Only the rating, the category and whether a note exists are kept — the note text is never copied** |
 | `feedbackScanLimit` | number 1–32 | `8` | How many sessions `/optimize --feedback` and `--status` may read |
 

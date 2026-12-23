@@ -24,27 +24,63 @@ export function fnv1a(text: string): string {
  * cache hit is impossible, a similar cached instruction can seed the
  * re-optimization instead of starting from scratch.
  */
-export function bigramJaccard(a: string, b: string): number {
-  const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase()
-  const x = norm(a)
-  const y = norm(b)
-  if (x.length === 0 && y.length === 0) return 1
-  if (x.length === 0 || y.length === 0) return 0
-  const grams = (s: string) => {
-    const set = new Set<string>()
-    if (s.length === 1) {
-      set.add(s)
-      return set
-    }
-    for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2))
+function bigramSet(text: string): Set<string> {
+  const normalized = text.replace(/\s+/g, '').toLowerCase()
+  const set = new Set<string>()
+  if (normalized.length === 1) {
+    set.add(normalized)
     return set
   }
-  const gx = grams(x)
-  const gy = grams(y)
+  for (let i = 0; i < normalized.length - 1; i++) set.add(normalized.slice(i, i + 2))
+  return set
+}
+
+export function bigramJaccard(a: string, b: string): number {
+  const gx = bigramSet(a)
+  const gy = bigramSet(b)
+  if (gx.size === 0 && gy.size === 0) return 1
+  if (gx.size === 0 || gy.size === 0) return 0
   let overlap = 0
   for (const g of gx) if (gy.has(g)) overlap++
   const union = gx.size + gy.size - overlap
   return union === 0 ? 0 : overlap / union
+}
+
+/**
+ * Token bigrams for containment: CJK characters are single tokens, Latin
+ * words are single tokens, punctuation and whitespace are dropped. Character
+ * bigrams over English are noise (any long English sentence "contains" most
+ * of a short one's letter pairs), while word bigrams measure actual phrasing
+ * overlap in both languages.
+ */
+function tokenBigramSet(text: string): Set<string> {
+  const tokens = text.toLowerCase().match(/[a-z0-9]+|[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g) ?? []
+  const set = new Set<string>()
+  if (tokens.length === 1) {
+    set.add(tokens[0]!)
+    return set
+  }
+  for (let i = 0; i < tokens.length - 1; i++) set.add(`${tokens[i]}\u0000${tokens[i + 1]}`)
+  return set
+}
+
+/**
+ * Containment of `source` inside `target`: the share of the source's token
+ * bigrams that also occur in the target (0..1). Unlike Jaccard it is not
+ * diluted by a long target, which is exactly the question both the few-shot
+ * overfit gate (`meta.ts`) and the eval decontamination gate (`eval.ts`)
+ * ask: "how much of this known text is already inside that instruction?"
+ * No length exemption lives here — callers that want one must state it
+ * themselves.
+ */
+export function bigramContainment(source: string, target: string): number {
+  const gs = tokenBigramSet(source)
+  if (gs.size === 0) return 0
+  const gt = tokenBigramSet(target)
+  if (gt.size === 0) return 0
+  let overlap = 0
+  for (const g of gs) if (gt.has(g)) overlap++
+  return overlap / gs.size
 }
 
 /** One stored entry. */

@@ -162,7 +162,7 @@ dsh web              # real machine: starts normally, one compat report line in 
 | P7 | **Client service-read contract**: a static scan plus a real execution of `apply()` from `lib/client.js` on a **faithful minimal host** (the only automated step in this project that runs the browser half). It scans two classes of violation: reading a non-injected service (R2), and treating a dotted service name as a parent property (R2b) |
 | P8 | Committed-artifact freshness: every path the manifest declares must exist, be tracked by git, and have **no diff against HEAD** ⇒ a clean index is not the same as committed |
 | P9 | Desktop / web dual compatibility |
-| P10 | Evaluation-judge calibration (built-in reference pairs + a reverse control that a judge which cannot fabricate a score must be rejected) |
+| P10 | Evaluation-judge calibration (reference pairs calibrated as plain + golden-set decontamination gate with a deliberately polluted reverse control + at least 12 injection probes and canary variants + judge complete-rate / fingerprint incomparability downgrades + padding and incomplete-selection reverse controls, 166 checks) |
 | P11 | Real-browser settings surface (`--browser-e2e`, off by default) |
 
 `pnpm e4` / `pnpm preflight --browser-e2e` **are excluded from CI**: they need a real browser, which
