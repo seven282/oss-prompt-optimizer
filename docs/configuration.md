@@ -99,7 +99,9 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `provider` / `model` | string | 无 | 显式模型路由；必须成对配置。缺省时使用 harness 默认模型（`agentDefaultModel`） |
+| `provider` / `model` | string | 空 | 模型来源：都空 = 跟随宿主默认模型（`agentDefaultModel`）；成对填写 = 固定路由；只填其一在优化时报 `NO_MODEL_ROUTE`。设置面板高级区可改，宿主模型目录可用时给出建议 |
+| `previewBeforeWrite` | boolean | `false` | ✨ 写回前预览（diff / 复制 / 方向再优化）；默认关保持直写。钩子路径无预览 |
+| `persistState` | boolean | `true` | 是否把状态写入 `state.json`（内容与保留见 README「权限与数据」）；关后需重启生效，旧文件不自动删除 |
 
 ## 需求感应
 
@@ -225,11 +227,11 @@
 
 ⚠️ **与本地模板路径互斥**：`localTemplate: on|hybrid` 在 LLM 管线之前就返回，因此不会产生候选。要吃择优收益需让指令走完整管线（即默认的 `off`）。
 
-非法配置（类型错误、越界、未知键、provider/model 只配其一）会在加载时响亮失败。
+非法配置（类型错误、越界、未知键）会在加载时响亮失败；provider/model 只配其一不在加载时失败，而在首次优化时报 `NO_MODEL_ROUTE`。
 
 ## 设置侧边栏页面（1.13.1 修复）
 
-「左下角「设置」→ 左侧栏「提示词优化」」页面**只列 8 个需要用户决策的开关**，其余（温度 / 预算 / 模板 / 评测…）
+「左下角「设置」→ 左侧栏「提示词优化」」页面列**核心开关 8 项 + 高级区 6 项**，其余（温度 / 模板 / 评测…）
 默认已调优，仍写在 `cordis.patch.yml` 里：
 
 | 字段 | 类型 | 默认 |
@@ -242,6 +244,12 @@
 | `localTemplate` | select | `off` |
 | `autoOptimize` | boolean | `true` |
 | `autoAdapt` | boolean | `true` |
+| `provider` | text | 空（跟随宿主默认） |
+| `model` | text | 空（跟随宿主默认） |
+| `timeoutMs` | number | `60000` |
+| `contextMaxMessages` | number | `10` |
+| `contextMaxTokens` | number | `800` |
+| `previewBeforeWrite` | boolean | `false` |
 
 **写入契约（0.2.0）**：页面从 `ctx.get('configForms')` 取本插件 entry 的表单
 （`configForms.get('<host entry id>')`，entry id 与 settings 命名空间是同一个字符串
@@ -255,7 +263,7 @@
 
 **为什么必须是 volatile 字段**：dsh-settings 只在 schema 上出现 `volatile` 节点时才
 把该 entry 投影成表单（`volatileForm()` 无 volatile 返回 `undefined` ⇒ `describe()` 返回空
-⇒ 命名空间整条不出现）。这 8 个字段因此在 `src/config.ts` 上标了 `.volatile()`，并且
+⇒ 命名空间整条不出现）。这 14 个字段因此在 `src/config.ts` 上标了 `.volatile()`，并且
 **必须 per-use 读取**（不能像其他字段那样在构造期缓存成普通值）。
 
 > ⚠️ 给新字段标 `.volatile()` 前先确认它在运行期是 per-use 读的。构造期一次性解析的字段

@@ -110,6 +110,7 @@ const DEFAULT_CONFIG: Config = {
   localTemplate: 'off',
   hybridAlignThreshold: 0.4,
   autoAdapt: false,
+  previewBeforeWrite: false,
   minAdaptEpisodes: 10,
   persistState: false,
   // Evaluation harness (1.11.0): judge off by default in tests — every judge
@@ -384,13 +385,13 @@ describe('optimizer pipeline branches', () => {
   })
 
   it('refuses to resolve a route from a half-configured or empty pair', async () => {
-    const providerOnly = makeService(makeHost(), { provider: 'deepseek-official', model: undefined })
+    const providerOnly = makeService(makeHost(), { provider: 'deepseek-official', model: '' })
     await expect(providerOnly.optimize('写一份周报，面向团队')).rejects.toMatchObject({ code: 'NO_MODEL_ROUTE' })
 
     const empty = makeService(makeHost(), { provider: '', model: '' })
     await expect(empty.optimize('写一份周报，面向团队')).rejects.toMatchObject({ code: 'NO_MODEL_ROUTE' })
 
-    const none = makeService(makeHost(), { provider: undefined, model: undefined })
+    const none = makeService(makeHost(), { provider: '', model: '' })
     await expect(none.optimize('写一份周报，面向团队')).rejects.toMatchObject({ code: 'NO_MODEL_ROUTE' })
   })
 

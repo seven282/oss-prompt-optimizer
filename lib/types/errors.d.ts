@@ -64,6 +64,28 @@ export declare class OptimizeError extends Error {
 }
 /** Command-facing Chinese text per error code (stable, caller-rendered). */
 export declare const OPTIMIZE_ERROR_TEXT: Record<OptimizeErrorCode, string>;
+/** One row of the user-facing error guide (batch 3, M13). */
+export interface OptimizeErrorGuide {
+    /** What went wrong, in plain language. */
+    causeZh: string;
+    causeEn: string;
+    /** What the user can do next. */
+    actionZh: string;
+    actionEn: string;
+    /** Whether the ✨ draft is guaranteed untouched on this failure. */
+    draftKept: boolean;
+    /** Whether retrying as-is can plausibly succeed. */
+    retryable: boolean;
+    /** Whether the settings panel can fix the cause. */
+    settingsFixable: boolean;
+}
+/**
+ * Error-code → cause → action table, shared by the client error card and the
+ * README troubleshooting section. Host-side failures with no plugin code
+ * (engines rejection, wrong profile install) surface as `UNKNOWN` with the
+ * host's own text; the UNKNOWN row points at version/profile checks.
+ */
+export declare const OPTIMIZE_ERROR_GUIDE: Record<OptimizeErrorCode, OptimizeErrorGuide>;
 /** Stable failure message when a plain-style output was shorter than `minSectionChars`. */
 export declare function thinOutputMessage(minChars: number): string;
 /** Stable failure message when a plain-style output carries section headings. */

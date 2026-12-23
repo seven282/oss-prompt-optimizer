@@ -17,12 +17,12 @@ export type { Config as ConfigType, PromptExample } from './config.js'
 export { buildIteratePrompt, buildOptimizePrompt, detectLanguage, detectTaskType, META_ITERATE, META_ITERATE_EN, META_PROMPT } from './meta.js'
 export type { MetaLanguage, TaskType } from './meta.js'
 import { OptimizeErrorCode as OptimizeErrorCodeValue } from './errors.js'
-export { OptimizeError, OPTIMIZE_ERROR_TEXT, INCOMPLETE_SECTIONS_MESSAGE, metaContentMessage, plainHeadingsMessage, thinOutputMessage, thinSectionsMessage } from './errors.js'
+export { OptimizeError, OPTIMIZE_ERROR_TEXT, OPTIMIZE_ERROR_GUIDE, INCOMPLETE_SECTIONS_MESSAGE, metaContentMessage, plainHeadingsMessage, thinOutputMessage, thinSectionsMessage } from './errors.js'
 // 声明式同名导出:value/type 双面(该 TS 配置下 re-export 同名会 TS2300)。
 export const OptimizeErrorCode = OptimizeErrorCodeValue
 export type OptimizeErrorCode = (typeof OptimizeErrorCodeValue)[keyof typeof OptimizeErrorCodeValue]
 export { MaxTokensError, PromptOptimizerService, PROMPT_OPTIMIZER_TIMEOUT_CODE } from './optimizer.js'
-export type { OptimizeOptions, OptimizeResult } from './optimizer.js'
+export type { OptimizeOptions, OptimizeResult, OptimizeStage } from './optimizer.js'
 export { PROMPT_OPTIMIZER_EVENTS, toLearningSignal } from './events.js'
 export type { LearningSignal, OptimizeMethod, OptimizeOutcomePayload, OptimizeStartPayload } from './events.js'
 export {

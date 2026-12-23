@@ -67,6 +67,7 @@ const DEFAULT_CONFIG: Config = {
   localTemplate: 'off',
   hybridAlignThreshold: 0.4,
   autoAdapt: false,
+  previewBeforeWrite: false,
   minAdaptEpisodes: 10,
   persistState: false,
   evalThreshold: 0.6,
@@ -182,7 +183,7 @@ describe('registerOptimizeCommand', () => {
       commands: { register: (def: CommandDef) => { captured.push(def); return () => {} } },
       llm: { stream: () => textStream(FOUR_SECTIONS) },
     }
-    new PromptOptimizerService(ctx as never, { ...DEFAULT_CONFIG, provider: undefined, model: undefined })
+    new PromptOptimizerService(ctx as never, { ...DEFAULT_CONFIG, provider: '', model: '' })
     const result = await captured.find((c) => c.name === 'optimize')!.handler(invocation('x'))
     expect(result).toMatchObject({ kind: 'error', text: expect.stringContaining('模型路由') })
   })
@@ -870,5 +871,101 @@ describe('optimize-eval advise (P4 offline advice)', () => {
     const result = await handler(invocation('unknown-subcommand')) as { kind: string; text: string }
     expect(result.kind).toBe('error')
     expect(result.text).toContain('advise')
+  })
+})
+
+describe('/optimize --client protocol (batch 3)', () => {
+  const client = (payload: unknown) => invocation(`--client ${JSON.stringify(payload)}`)
+
+  it('returns the preview token and keeps hand-typed output clean', async () => {
+    const { commands } = makeService(() => textStream(FOUR_SECTIONS), { ...DEFAULT_CONFIG, previewBeforeWrite: true })
+    const handler = commands.find((c) => c.name === 'optimize')!
+    await expect(handler.handler(client({ op: 'optimize', runId: 'r1', draft: '帮我写周报' })))
+      .resolves.toMatchObject({ kind: 'success', text: `OPTIMIZE_RESULT:PREVIEW=1\n${FOUR_SECTIONS}` })
+    await expect(handler.handler(invocation('帮我写周报')))
+      .resolves.toMatchObject({ kind: 'success', text: FOUR_SECTIONS })
+  })
+
+  it('carries the error code to the client', async () => {
+    const { commands } = makeService(() => textStream('没有四段'))
+    const handler = commands.find((c) => c.name === 'optimize')!
+    const result = await handler.handler(client({ op: 'optimize', runId: 'r2', draft: 'x' })) as { kind: string; text: string }
+    expect(result.kind).toBe('error')
+    expect(result.text).toMatch(/^OPTIMIZE_ERROR:[A-Z_]+\n/)
+  })
+
+  it('iterates in a direction and reports progress registry state', async () => {
+    const { commands } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = commands.find((c) => c.name === 'optimize')!
+    await expect(handler.handler(client({ op: 'progress', runId: 'missing' })))
+      .resolves.toMatchObject({ kind: 'success', text: 'OPTIMIZE_PROGRESS:done|0' })
+    const result = await handler.handler(client({ op: 'iterate', runId: 'r3', lastOptimized: FOUR_SECTIONS, direction: 'concise' })) as { kind: string; text: string }
+    expect(result.kind).toBe('success')
+    expect(result.text).toContain('OPTIMIZE_RESULT:PREVIEW=')
+    await expect(handler.handler(client({ op: 'iterate', runId: 'r4', lastOptimized: '', direction: 'concise' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:EMPTY_INPUT') })
+  })
+})
+
+describe('/optimize --client protocol branches (batch 3 coverage)', () => {
+  const client = (payload: unknown) => invocation(`--client ${JSON.stringify(payload)}`)
+
+  it('rejects malformed payloads, unknown ops and empty inputs with codes', async () => {
+    const { commands } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = commands.find((c) => c.name === 'optimize')!
+    await expect(handler.handler(invocation('--client {oops')))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:UNKNOWN') })
+    await expect(handler.handler(client({ op: 'nope', runId: 'x' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('unknown client op') })
+    await expect(handler.handler(client({ op: 'optimize', draft: '  ' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:EMPTY_INPUT') })
+    await expect(handler.handler(client({ op: 'iterate', lastOptimized: FOUR_SECTIONS, direction: 'sideways' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:EMPTY_INPUT') })
+    await expect(handler.handler(client({ op: 'progress' })))
+      .resolves.toMatchObject({ kind: 'success', text: 'OPTIMIZE_PROGRESS:done|0' })
+  })
+
+  it('reports live progress while a run is in flight, then cleans up', async () => {
+    const { commands, service } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = commands.find((c) => c.name === 'optimize')!
+    let release: (() => void) | undefined
+    vi.spyOn(service, 'optimize').mockImplementation(async (_text: string, options?: OptimizeOptions) => {
+      options?.onProgress?.('generating', 1)
+      await new Promise<void>((resolve) => { release = resolve })
+      options?.onProgress?.('validating', 1)
+      return { prompt: FOUR_SECTIONS, optimized: true, retries: 0 }
+    })
+    const running = handler.handler(client({ op: 'optimize', runId: 'live', draft: '帮我写周报' }))
+    await expect(handler.handler(client({ op: 'progress', runId: 'live' })))
+      .resolves.toMatchObject({ kind: 'success', text: 'OPTIMIZE_PROGRESS:generating|1' })
+    release?.()
+    await expect(running).resolves.toMatchObject({ kind: 'success' })
+    await expect(handler.handler(client({ op: 'progress', runId: 'live' })))
+      .resolves.toMatchObject({ kind: 'success', text: 'OPTIMIZE_PROGRESS:done|0' })
+  })
+
+  it('maps thrown and degraded failures to coded client errors', async () => {
+    const { commands, service } = makeService(() => textStream(FOUR_SECTIONS), { ...DEFAULT_CONFIG, provider: '', model: '' })
+    const handler = commands.find((c) => c.name === 'optimize')!
+    await expect(handler.handler(client({ op: 'optimize', runId: 'nr', draft: 'x' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:NO_MODEL_ROUTE') })
+    vi.spyOn(service, 'optimize').mockRejectedValueOnce(new Error('kaboom'))
+    await expect(handler.handler(client({ op: 'optimize', draft: 'x' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:UNKNOWN\nprompt-optimize: kaboom') })
+    vi.spyOn(service, 'optimize').mockResolvedValueOnce({ prompt: 'x', optimized: false, retries: 0 })
+    await expect(handler.handler(client({ op: 'optimize', draft: 'x' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:UNKNOWN') })
+  })
+
+  it('iterates English text with an English direction instruction', async () => {
+    const { commands, service } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = commands.find((c) => c.name === 'optimize')!
+    const seen: string[] = []
+    vi.spyOn(service, 'iterate').mockImplementation(async (_last: string, instruction: string) => {
+      seen.push(instruction)
+      return { prompt: FOUR_SECTIONS, optimized: true, retries: 0 }
+    })
+    await handler.handler(client({ op: 'iterate', lastOptimized: 'Write a weekly report for the team meeting', direction: 'detailed' }))
+    expect(seen[0]).toContain('more detailed')
   })
 })

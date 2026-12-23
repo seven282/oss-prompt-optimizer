@@ -5,7 +5,7 @@
  * namespace and re-adopted the resolved value before every run. dsh 0.2.0 dropped
  * `SettingsForms.register`, so that bridge could never resolve a value while the
  * client kept reading the gone name `settingsScope` — issue #3.
- * Now the plugin owns its page (`settings.section`), its eight live fields are
+ * Now the plugin owns its page (`settings.section`), its live fields are
  * `volatile()`, and all that remains here is one call telling dsh-settings not to
  * auto-generate a second page. Without the service nothing is logged, no page
  * appears, and config resolves from `cordis.patch.yml` alone.

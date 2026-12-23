@@ -68,6 +68,7 @@ const DEFAULT_CONFIG: Config = {
   localTemplate: 'off',
   hybridAlignThreshold: 0.4,
   autoAdapt: false,
+  previewBeforeWrite: false,
   minAdaptEpisodes: 10,
   persistState: false,
   // Evaluation harness (1.11.0): judge off by default in tests — every judge

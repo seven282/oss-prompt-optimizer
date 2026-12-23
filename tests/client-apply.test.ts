@@ -142,6 +142,8 @@ interface HostOptions {
   readonly configForms?: Record<string, unknown>
   /** Hand the client half a `react` stand-in so a component body can be called. */
   readonly react?: Record<string, unknown>
+  /** Custom remote.commands execute (batch-3 button behaviour tests). */
+  readonly execute?: (...args: unknown[]) => Promise<unknown>
 }
 
 /** One entry, as the fake slot ledger receives it. */
@@ -183,7 +185,7 @@ async function applyOnMinimalHost(options: HostOptions = {}): Promise<HostRun> {
       mountService(host, 'remote')
       if (options.namespace !== false) {
         mountService(host, 'remote.commands', {
-          execute: () => Promise.resolve(OPTIMIZE_REPLY),
+          execute: options.execute ?? (() => Promise.resolve(OPTIMIZE_REPLY)),
         })
       }
       // `configForms` is a service like every other one on this host: mounted as
@@ -974,10 +976,12 @@ describe('client half locale contract (1.13.1)', () => {
 // that resolves `true` for convenience.
 // ---------------------------------------------------------------------------
 
-/** The eight editable keys on the page, in render order. */
+/** The editable keys on the page, in render order (core + batch-3 advanced). */
 const CORE_FIELDS = [
   'outputStyle', 'situationProfileLevel', 'contextAware', 'cacheEnabled',
   'optimizationProfile', 'localTemplate', 'autoOptimize', 'autoAdapt',
+  'provider', 'model', 'timeoutMs', 'contextMaxMessages', 'contextMaxTokens',
+  'previewBeforeWrite',
 ] as const
 
 /** A node from the shim's `createElement` output. */
@@ -1323,5 +1327,93 @@ describe('client half settings panel on a 0.2.0 host', () => {
     const tree = shim.render(componentOf(run, 'settings.section'), { t: keys })
     expect(textOf(tree)).toContain('panel.unavailable')
     expect(controlFor(tree, 'outputStyle')?.props.disabled).toBe(true)
+  })
+})
+
+describe('client half batch-3 preview / error / progress', () => {
+  const reply = (text: string, kind = 'success') => ({ ok: true, value: { result: { kind, text } } })
+
+  it('previews before write-back when the host says PREVIEW=1, applies on confirm', async () => {
+    const shim = createReactShim()
+    const drafts: string[] = []
+    const run = await applyOnMinimalHost({
+      react: shim.react,
+      execute: (...args: unknown[]) => {
+        const command = String(args[1])
+        if (command.includes('"op":"progress"')) return Promise.resolve(reply('OPTIMIZE_PROGRESS:generating|0'))
+        if (command.includes('--stats')) return Promise.resolve(reply('OPTIMIZE_STATS:TOKENS:42'))
+        return Promise.resolve(reply('OPTIMIZE_RESULT:PREVIEW=1\nline one\nline two changed'))
+      },
+    })
+    const button = componentOf(run, 'conversation.input.left')
+    const props = composerProps({
+      input: { draft: 'line one\nline two' },
+      inputActions: { setDraft: (next: string) => { drafts.push(next) } },
+    })
+    let tree = shim.render(button, props)
+    handlerOf(buttonOf(tree) as Element, 'onClick')?.()
+    await flush()
+    tree = shim.render(button, props)
+    // Nothing written back yet; preview card shows the diff.
+    expect(drafts).toEqual([])
+    expect(textOf(tree)).toContain('line two changed')
+    const apply = elementsOf(tree).find((node) => node.type === 'button' && textOf(node).includes('preview.apply'))
+    handlerOf(apply, 'onClick')?.()
+    expect(drafts).toEqual(['line one\nline two changed'])
+  })
+
+  it('shows a persistent error card with guide and retry, draft untouched', async () => {
+    const shim = createReactShim()
+    const drafts: string[] = []
+    let calls = 0
+    const run = await applyOnMinimalHost({
+      react: shim.react,
+      execute: (...args: unknown[]) => {
+        const command = String(args[1])
+        if (command.includes('"op":"progress"')) return Promise.resolve(reply('OPTIMIZE_PROGRESS:done|0'))
+        calls += 1
+        return Promise.resolve(calls === 1
+          ? reply('OPTIMIZE_ERROR:NO_MODEL_ROUTE\nno route', 'error')
+          : reply('OPTIMIZE_RESULT:PREVIEW=0\noptimized text'))
+      },
+    })
+    const button = componentOf(run, 'conversation.input.left')
+    const props = composerProps({
+      t: (key: string) => key.startsWith('error.guide.') ? `GUIDE:${key}` : key,
+      input: { draft: 'hello draft' },
+      inputActions: { setDraft: (next: string) => { drafts.push(next) } },
+    })
+    let tree = shim.render(button, props)
+    handlerOf(buttonOf(tree) as Element, 'onClick')?.()
+    await flush()
+    tree = shim.render(button, props)
+    expect(drafts).toEqual([])
+    expect(textOf(tree)).toContain('GUIDE:error.guide.NO_MODEL_ROUTE')
+    const retry = elementsOf(tree).find((node) => node.type === 'button' && textOf(node).includes('error.retryBtn'))
+    handlerOf(retry, 'onClick')?.()
+    await flush()
+    expect(drafts).toEqual(['optimized text'])
+  })
+
+  it('writes advanced number/text fields with validation', async () => {
+    const shim = createReactShim()
+    const forms = createFaithfulConfigForms({
+      value: { provider: '', model: '', timeoutMs: 60000, contextMaxMessages: 10, contextMaxTokens: 800, previewBeforeWrite: false },
+    })
+    const run = await applyOnMinimalHost({ react: shim.react, configForms: forms.service })
+    const section = componentOf(run, 'settings.section')
+    const keys = (key: string) => key
+    let tree = shim.render(section, { t: keys })
+    handlerOf(controlFor(tree, 'timeoutMs'), 'onBlur')?.(changeEvent('timeoutMs', '90000'))
+    handlerOf(controlFor(tree, 'provider'), 'onBlur')?.(changeEvent('provider', ' deepseek-official '))
+    handlerOf(controlFor(tree, 'contextMaxTokens'), 'onBlur')?.(changeEvent('contextMaxTokens', '-5'))
+    await flush()
+    expect(forms.writes).toContainEqual({ field: 'timeoutMs', value: 90000 })
+    expect(forms.writes).toContainEqual({ field: 'provider', value: 'deepseek-official' })
+    expect(forms.writes.find((write) => write.field === 'contextMaxTokens')).toBeUndefined()
+    forms.revise({ provider: 'deepseek-official' })
+    tree = shim.render(section, { t: keys })
+    expect(textOf(tree)).toContain('group.advanced')
+    expect(textOf(tree)).toContain('model.source.half')
   })
 })

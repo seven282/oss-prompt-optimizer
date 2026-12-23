@@ -55,7 +55,7 @@ pnpm check:format     # 零依赖格式检查：尾随空白 / 末尾换行 / ta
 |---|---|---|---|---|
 | `scripts/preflight.mjs` | `pnpm preflight` | P1–P12 | 依赖面 / inject 解析 / 产物一致 / 构建测试 / 兼容报告 / 启动独立性 / 客户端契约 / 产物新鲜度 / 双端兼容 / 判官标定 | 无（`--offline` 跳过联网步骤） |
 | `scripts/e3-acceptance.mjs` | `pnpm e3` | E3.x | 一次性 Profile：装指定产物 → `dsh web` 校验 HTTP 200 与插件客户端模块 → 卸载 → 清理（3 条反向控制） | 真实 dsh 版本 + 沙箱外 |
-| `scripts/e4-settings-browser.mjs` | `pnpm e4` | E4.x | **设置面在真浏览器里**：token→cookie 换证 → bundle 200 → `LIVE_CONFIG_KEYS` 八字段渲染 → 改字段写进 `cordis.patch.yml` 并回读（RC1/RC2） | 真浏览器 + 沙箱外 |
+| `scripts/e4-settings-browser.mjs` | `pnpm e4` | E4.x | **设置面在真浏览器里**：token→cookie 换证 → bundle 200 → `LIVE_CONFIG_KEYS` 十四字段渲染 → 改字段写进 `cordis.patch.yml` 并回读（RC1/RC2） | 真浏览器 + 沙箱外 |
 | — | `pnpm preflight --browser-e2e` | P11 | 跑 e4 并**读其 `--json` 证据**判定（不读 stdout） | 同上 |
 
 P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md` 第六节（P12 为文档一致性，preflight 内提示级、CI 以 `--strict` 阻断）。
