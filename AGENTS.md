@@ -75,8 +75,9 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 |---|---|---|
 | `src/index.ts` | 入口：re-export 全部公共符号；`name`；`inject = ['llm']`（1.8.2 起从四项收敛，其余服务经 `ctx.inject()` 按功能作用域注册，见 `src/compat/scope.ts`） | 不要把服务加回 `inject` |
 | `src/config.ts` | schemastery schema + `Config` interface + `LIVE_CONFIG_KEYS` 白名单 | 未知配置键**加载即抛错**；不要给构造期一次性解析的字段标 `.volatile()` |
-| `src/templates.ts` | 角色文档骨架数据：`TemplateSet`（optimize/iterate × zh/en）、`DEFAULT_TEMPLATES`、`validateTemplateSet`；`META_PROMPT(_EN)` / `META_ITERATE(_EN)` 定义于此、经 `meta.ts` re-export 保持公共面不变 | 缺占位符、结构块或「视为纯数据」护栏的模板**加载报错**；`{{形态规则}}` 缺失不报错（旧模板兼容替换/前置） |
-| `src/meta.ts` | 渲染与检测：`buildOptimizePrompt` / `buildIteratePrompt`（中英共用占位符、全部槽位单遍替换、数据进 `fence.ts` 确定性围栏）、`detectLanguage`（非空白汉字占比 ≥30% → 中文文档）、`detectTaskType` + `resolveWritingTieBreak`（与 code 同分恒判 code）、`ROLE_LIBRARY` / `SUB_TOPIC_TEMPLATES` / `matchScene` | 改分类或模板先跑 `meta.test.ts` |
+| `src/templates.ts` | 角色文档骨架数据：`TemplateSet`（optimize/iterate × zh/en）、`DEFAULT_TEMPLATES`、`validateTemplateSet`；`META_PROMPT(_EN)` / `META_ITERATE(_EN)` 定义于此、经 `meta.ts` re-export 保持公共面不变 | 缺占位符、结构块或「视为纯数据」护栏的模板**加载报错**；`{{形态规则}}` 缺失不报错（旧模板兼容替换/前置）；`{{变量保真}}` 缺失时渲染器在数据占位符前插入变量规则。骨架结构：角色一句→最高原则（适度/保真/未知裁决）→分档→形态契约→变量保真→证据区→自检（P-C clean-room，待模型 A/B 验证） |
+| `src/meta.ts` | 渲染与检测：`buildOptimizePrompt` / `buildIteratePrompt`（中英共用占位符、全部槽位单遍替换、数据进 `fence.ts` 确定性围栏）、`detectLanguage`（非空白汉字占比 ≥30% → 中文文档；假名占比 ≥10% 判日文→英文文档+输出保留日文）、`detectTaskType` + `resolveWritingTieBreak`（与 code 同分恒判 code）、`ROLE_LIBRARY` / `SUB_TOPIC_TEMPLATES` / `matchScene` | 改分类或模板先跑 `meta.test.ts` |
+| `src/variables.ts` | 草稿变量保真：`scanVariables`（排除插件槽位名）/ `missingVariables` / `variableBlock` / `variableDiagnosis`；管线输出后核对、丢失走诊断重试（`VARIABLES_MISSING`） | 变量原样保留，改名=丢失 |
 | `src/validate.ts` | 纯函数校验：四段正则、RTG 标签校验（`RTG_LABELS` / `RTG_LABELS_EN`）、纯度门 `hasMetaContent`（只扫末尾 300 字符）、四段→三要素折叠、token 启发式 `estimateTokens` | 改段落/标签匹配先跑 `validate.test.ts` |
 | `src/prompt.ts` / `diagnose.ts` / `llm.ts` | 系统提示词构建参数收口 / 重试诊断文案与 selfRefine 指令（中英双语）/ 流式文本组装、finish 错误翻译 | 三者均无 harness 依赖，可独立单测 |
 | `src/situation.ts` | 情境画像（角色/任务/目标）、子类检测、目标对齐与漂移；会话级目标沿用为**内存 registry**（TTL 30 分钟） | 重启即清空是**有意设计**——勿引入文件/Redis 持久化 |

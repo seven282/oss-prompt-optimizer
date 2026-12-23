@@ -33,6 +33,8 @@ export declare const OptimizeErrorCode: {
     readonly HEADINGS_IN_PLAIN: 'HEADINGS_IN_PLAIN';
     /** The output dropped the instruction's goal or a constraint (situation alignment). */
     readonly GOAL_MISALIGNED: 'GOAL_MISALIGNED';
+    /** The output dropped or renamed a `{{变量}}` from the user's draft (P-C). */
+    readonly VARIABLES_MISSING: 'VARIABLES_MISSING';
     /**
      * The output carried meta/methodology content (optimization criteria,
      * "core constraint logic", a summary section) instead of only the

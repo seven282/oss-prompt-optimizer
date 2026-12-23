@@ -15,6 +15,15 @@
 /** The language of the role document (the optimizer's system prompt). */
 export type MetaLanguage = 'zh' | 'en';
 /**
+ * Whether the text reads as Japanese: kana make up at least 10% of the
+ * non-whitespace characters (a stray kana quoted inside Chinese text does
+ * not flip the verdict). P-C decision: Japanese keeps the English role
+ * document — a third skeleton would triple template maintenance — but the
+ * output-language rule explicitly retains Japanese (see `metaBlocks`), so
+ * the optimized prompt itself stays Japanese.
+ */
+export declare function isJapanese(input: string): boolean;
+/**
  * Detect the dominant language of a raw instruction: `'zh'` when CJK
  * ideographs make up at least 30% of the non-whitespace characters,
  * `'en'` otherwise. Japanese (kana, even with kanji) and any other

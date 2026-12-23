@@ -84,7 +84,7 @@ export declare function toRoleTaskGoal(fourSections: string, en: boolean): strin
 /** Reject empty / non-string input loudly (the tool argument contract). */
 export declare function assertInput(input: unknown): asserts input is string;
 /** Bound an over-long instruction so the call stays within budget. */
-export declare function truncateInput(input: string, maxChars: number): string;
+export declare function truncateInput(input: string, maxChars: number, en?: boolean): string;
 /**
  * Heuristic token estimate without a tokenizer: CJK and other wide code points
  * count as ~1.5 tokens each (conservative; actual models use 2-3 for CJK due
@@ -128,7 +128,7 @@ export declare function truncateToTokenBudget(text: string, maxTokens: number, e
  * @param maxTokens - the token budget; `<= 0` disables the guard.
  * @param estimate - token estimator (harness tokenMeter or a heuristic).
  */
-export declare function truncateByTokens(input: string, maxTokens: number, estimate: (text: string) => number): string;
+export declare function truncateByTokens(input: string, maxTokens: number, estimate: (text: string) => number, en?: boolean): string;
 /** Structured diagnosis of a section-style output (missing / too-thin sections). */
 export interface SectionDiagnosis {
     /** Required section names whose heading is absent, in canonical order. */

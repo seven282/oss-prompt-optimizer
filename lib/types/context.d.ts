@@ -56,6 +56,8 @@ export interface GatherContextOptions {
     maxTokens: number;
     /** Token estimator (harness `tokenMeter` or the heuristic default). */
     estimate?: (text: string) => number;
+    /** Render the truncation marker in English (role-document language). */
+    en?: boolean;
 }
 /**
  * Gather the recent conversation context from a message list: take the last

@@ -107,6 +107,8 @@ export interface GatherContextOptions {
   maxTokens: number
   /** Token estimator (harness `tokenMeter` or the heuristic default). */
   estimate?: (text: string) => number
+  /** Render the truncation marker in English (role-document language). */
+  en?: boolean
 }
 
 /**
@@ -125,7 +127,7 @@ export function gatherConversationContext(
   messages: readonly ContextMessage[],
   options: GatherContextOptions,
 ): string {
-  const { maxMessages, maxTokens, estimate = estimateTokens } = options
+  const { maxMessages, maxTokens, estimate = estimateTokens, en = false } = options
   if (maxMessages <= 0 || messages.length === 0) return ''
   const lines = messages
     .slice(-maxMessages)
@@ -149,10 +151,10 @@ export function gatherConversationContext(
   const joined = kept.join('\n')
   if (estimate(joined) <= maxTokens) {
     return kept.length < unique.length
-      ? `[对话上下文已截断：超出 ${maxTokens} token 的较旧消息被忽略]\n${joined}`
+      ? `${en ? `[Conversation context truncated: older messages beyond ${maxTokens} tokens were omitted]` : `[对话上下文已截断：超出 ${maxTokens} token 的较旧消息被忽略]`}\n${joined}`
       : joined
   }
-  return truncateToTokenBudget(joined, maxTokens, estimate, `[对话上下文已截断：超出 ${maxTokens} token 的部分被忽略]`)
+  return truncateToTokenBudget(joined, maxTokens, estimate, en ? `[Conversation context truncated: content beyond ${maxTokens} tokens was omitted]` : `[对话上下文已截断：超出 ${maxTokens} token 的部分被忽略]`)
 }
 
 /**

@@ -12,7 +12,7 @@ export declare function renderOptimizeResult(value: OptimizeResult): ContentBloc
  * `systemPrompt` alone: if the host drops either service, only that half
  * disappears instead of both.
  */
-export declare function registerPromptOptimizeGuidance(ctx: Context): void;
+export declare function registerPromptOptimizeGuidance(ctx: Context, metaLanguage?: 'zh' | 'en'): void;
 /**
  * Register the `prompt_optimize` tool. Both registrations are effect-scoped and
  * unregister on plugin dispose.

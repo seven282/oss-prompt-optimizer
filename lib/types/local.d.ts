@@ -64,7 +64,7 @@ export declare function localTemplateGate(input: string, mode: LocalTemplateMode
  * (e.g. goal-misalignment feedback from the previous attempt) is appended
  * for the retry path.
  */
-export declare function buildRefinePrompt(localPrompt: string, input: string, en: boolean, profile?: SituationProfile, diagnosis?: string, outputStyle?: 'sections' | 'plain' | 'role-task-goal'): string;
+export declare function buildRefinePrompt(localPrompt: string, input: string, en: boolean, profile?: SituationProfile, diagnosis?: string, outputStyle?: 'sections' | 'plain' | 'role-task-goal', variables?: readonly string[]): string;
 /**
  * Render a prompt entirely from local signals (zero LLM calls), in the
  * requested `outputStyle` (default plain).
