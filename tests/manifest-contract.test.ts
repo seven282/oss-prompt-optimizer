@@ -101,9 +101,10 @@ const TERMINALS = new Set(['compatible', 'incompatible', 'unknown'])
  * app shipped while `0.2.2-rc.1` / `0.2.2-rc.5` are later releases; all are
  * proven by E3 (`scripts/e3-acceptance.mjs`), and the desktop tuple is
  * additionally re-proven by P9 against an actually installed `app.asar`
- * (rc.5 host packages and exports probed on 2026-11-24).
+ * (rc.5 host packages and exports probed on 2026-11-24). `0.3.0-rc.4` is the
+ * current web/desktop release line (npm `latest`, desktop download alias).
  */
-const SERVED_DSH_RELEASES = ['0.2.0-rc.2', '0.2.1-rc.3', '0.2.2-rc.1', '0.2.2-rc.5']
+const SERVED_DSH_RELEASES = ['0.2.0-rc.2', '0.2.1-rc.3', '0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.4']
 
 describe('manifest contract — runtime artifacts survive into a fixed commit', () => {
   it('declares at least one runtime path', () => {

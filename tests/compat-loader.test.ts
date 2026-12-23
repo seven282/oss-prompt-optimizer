@@ -47,12 +47,13 @@ describe('resolveExport', () => {
 
   it('probes a moved export truthfully instead of throwing', () => {
     // The 1.8.1 outage was `dsh-llm` dropping its `deepFreeze` re-export when the
-    // helper moved to `dsh-util-values`. Which package carries it depends on the
-    // *installed* harness — `dsh-util-values` is not even present in this
-    // workspace's node_modules — so asserting "package X exports Y" would pin the
-    // test to one host layout and defeat the point. The contract under test is
-    // the probe's: answer truthfully, never throw, and only ever hand back a
-    // value of the requested kind.
+    // helper moved to `dsh-util-values`. Which package carries it — and whether
+    // it resolves from here at all — depends on the *installed* harness layout:
+    // under dsh 0.2 `dsh-util-values` arrives transitively and the test runner
+    // resolves it, so asserting "package X exports Y" (or its absence) would
+    // pin the test to one host layout and defeat the point. The contract under
+    // test is the probe's: answer truthfully, never throw, and only ever hand
+    // back a value of the requested kind.
     const candidates = ['@deepseek-ai/dsh-util-values', '@deepseek-ai/dsh-llm']
     for (const pkg of candidates) {
       expect(() => resolveExport(pkg, 'deepFreeze', 'function')).not.toThrow()
@@ -63,7 +64,7 @@ describe('resolveExport', () => {
     }
     // A package that cannot be loaded must report `null`, not a stale function —
     // this is the exact signal the host-startup guard relies on.
-    expect(resolveExport('@deepseek-ai/dsh-util-values', 'deepFreeze', 'function')).toBeNull()
+    expect(resolveExport('@deepseek-ai/definitely-not-a-real-package', 'deepFreeze', 'function')).toBeNull()
   })
 
   it('does not need the host helper at all — deepFreeze is vendored in src/compat', () => {

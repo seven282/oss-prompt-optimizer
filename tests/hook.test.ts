@@ -89,7 +89,7 @@ Markdown`
 function userMessage(text: string) {
   return createUserMessage({
     content: [{ type: 'text', text }],
-    source: { kind: 'plugin', plugin: 'test' },
+    source: { kind: 'user' },
   })
 }
 
@@ -132,7 +132,7 @@ describe('helpers', () => {
         { type: 'text', text: '前' },
         { type: 'text', text: '后' },
       ],
-      source: { kind: 'plugin', plugin: 'test' },
+      source: { kind: 'user' },
     })
     expect(messageText(message)).toBe('前后')
   })
@@ -148,6 +148,8 @@ describe('helpers', () => {
     const text = messageText(message)
     expect(text).toContain(AUTO_OPTIMIZE_NOTE)
     expect(text).toContain(FOUR_SECTIONS)
+    // Producer attribution uses the plugin's own dsh 0.2 kind, not `user`.
+    expect(message.source).toEqual({ kind: 'prompt-optimizer' })
   })
 })
 

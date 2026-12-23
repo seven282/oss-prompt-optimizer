@@ -5,7 +5,7 @@ node_modules/
 
 # The pnpm 11+ build-script policy file is **committed**. The original reason
 # to keep it machine-local was that CI ran pnpm 10, which cannot parse
-# `allowBuilds`; since `packageManager` pins pnpm@12.4.1 for every consumer,
+# `allowBuilds`; since `packageManager` pins pnpm@12.10.0 for every consumer,
 # that concern is gone — and pnpm 12 fails a fresh `--frozen-lockfile` install
 # outright on unreviewed build scripts (strictDepBuilds defaults to true), so
 # CI needs this file to exist. Approvals here are package-level, not
