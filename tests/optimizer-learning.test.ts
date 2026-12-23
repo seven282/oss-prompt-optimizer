@@ -212,7 +212,8 @@ describe('persistence round-trips the bandit state', () => {
   it('writes banditState into the snapshot and reloads it', async () => {
     const { mkdtempSync, rmSync, readFileSync } = await import('node:fs')
     const { join } = await import('node:path')
-    const tmp = mkdtempSync(join('E:/tmp', 'po-learn-'))
+    const { tmpdir } = await import('node:os')
+    const tmp = mkdtempSync(join(tmpdir(), 'po-learn-'))
     const file = join(tmp, 'state.json')
     try {
       const host = makeHost({ effect: true })
@@ -232,7 +233,8 @@ describe('persistence round-trips the bandit state', () => {
   it('reloads a persisted state without throwing', async () => {
     const { writeFileSync, mkdtempSync, rmSync } = await import('node:fs')
     const { join } = await import('node:path')
-    const tmp = mkdtempSync(join('E:/tmp', 'po-learn2-'))
+    const { tmpdir } = await import('node:os')
+    const tmp = mkdtempSync(join(tmpdir(), 'po-learn2-'))
     const file = join(tmp, 'state.json')
     try {
       const prior = {

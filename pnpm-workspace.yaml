@@ -15,3 +15,12 @@
 # binaries as optionalDependencies.
 allowBuilds:
   esbuild: false
+
+# Security floors for transitive dependencies (pnpm audit --audit-level=high):
+# vite arrives via vitest and zod via the dsh host packages; neither is a
+# direct dependency, so the patched floor is pinned here instead of forcing
+# an unrelated direct upgrade. Drop an entry once the parent range resolves
+# past the floor on its own.
+overrides:
+  vite: ^7.3.8
+  zod: ^4.6.6

@@ -530,7 +530,7 @@ describe('PromptOptimizerService.optimize', () => {
     expect(result.retries).toBe(0)
     expect(state.streamCalls).toHaveLength(2)
     // The continuation call carries the partial text in its user message.
-    const text = (state.streamCalls[1].messages[0].content as { text: string }[])[0].text
+    const text = (state.streamCalls[1].messages[0].content as readonly { text: string }[])[0].text
     expect(text).toContain('已生成的优化提示词（被截断）')
     expect(text).toContain(PARTIAL)
     // The resumed content is framed as pure data (prompt-injection guardrail).
@@ -1693,7 +1693,7 @@ describe('PromptOptimizerService best-of-N selection (1.12.0 P1-A)', () => {
       if ((options.system ?? '').includes('你是提示词质量评审')) {
         // The judge's user message carries the prompt being judged; identify
         // the candidate by which marker it contains.
-        const user = (options.messages[0] as { content?: { text?: string }[] } | undefined)?.content
+        const user = (options.messages[0] as { content?: readonly { text?: string }[] } | undefined)?.content
           ?.map((block) => block.text ?? '').join('') ?? ''
         return textStream(judgeAnswer(scoreFor(user)))
       }

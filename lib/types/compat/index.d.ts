@@ -16,5 +16,5 @@
 export { deepFreeze, isFrozen } from './freeze.js';
 export { deadline, MAX_TIMER_DELAY_MS, TimeoutReason, timeoutOf, type Deadline } from './timing.js';
 export { loadHostPackage, resetHostPackageCache, resolveConstructor, resolveExport, type ExportKind } from './loader.js';
-export { CAPABILITY_SOURCES, DEGRADATION_NOTES, describeDegradations, formatCapabilitySummary, formatCompatReport, probeCapabilities, type Capabilities, type CreateUserMessageFn, type DefineToolFn, type Degradation, type StreamAssembler, type StreamAssemblerCtor, } from './capability.js';
+export { CAPABILITY_SOURCES, DEGRADATION_NOTES, describeDegradations, formatCapabilitySummary, formatCompatReport, probeCapabilities, PROMPT_OPTIMIZER_MESSAGE_SOURCE, type Capabilities, type CreateUserMessageFn, type DefineToolFn, type Degradation, type StreamAssembler, type StreamAssemblerCtor, } from './capability.js';
 export { scopedInject } from './scope.js';

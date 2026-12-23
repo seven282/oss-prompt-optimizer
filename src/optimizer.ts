@@ -10,6 +10,7 @@ import {
   deepFreeze,
   formatCompatReport,
   probeCapabilities,
+  PROMPT_OPTIMIZER_MESSAGE_SOURCE,
   scopedInject,
   timeoutOf,
   type Capabilities,
@@ -1469,7 +1470,7 @@ export class PromptOptimizerService extends Service {
       try {
         const message = createUserMessage({
           content: [{ type: 'text', text }],
-          source: { kind: 'plugin', plugin: 'prompt-optimizer' },
+          source: PROMPT_OPTIMIZER_MESSAGE_SOURCE,
         })
         const count = (meter as { estimateMessage: (m: unknown) => number }).estimateMessage(message)
         if (Number.isFinite(count) && count >= 0) return count
@@ -2381,7 +2382,7 @@ export class PromptOptimizerService extends Service {
     const messages = [
       createUserMessage({
         content: [{ type: 'text', text }],
-        source: { kind: 'plugin', plugin: 'prompt-optimizer' },
+        source: PROMPT_OPTIMIZER_MESSAGE_SOURCE,
       }),
     ]
     const budget = deadline(signal, this.config.timeoutMs, PROMPT_OPTIMIZER_TIMEOUT_CODE)

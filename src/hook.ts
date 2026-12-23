@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import { probeCapabilities, type Capabilities } from './compat/capability.js'
+import { probeCapabilities, PROMPT_OPTIMIZER_MESSAGE_SOURCE, type Capabilities } from './compat/capability.js'
 import type { Config } from './config.js'
 import { contextMessageText, gatherConversationContext } from './context.js'
 import { OptimizeError, OptimizeErrorCode } from './errors.js'
@@ -51,7 +51,7 @@ export function optimizedMessage(
     : optimized
   return createUserMessage({
     content: [{ type: 'text', text: `${AUTO_OPTIMIZE_NOTE}\n\n${body}` }],
-    source: { kind: 'plugin', plugin: 'prompt-optimizer' },
+    source: PROMPT_OPTIMIZER_MESSAGE_SOURCE,
   })
 }
 

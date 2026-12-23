@@ -24,6 +24,7 @@ export {
   formatCapabilitySummary,
   formatCompatReport,
   probeCapabilities,
+  PROMPT_OPTIMIZER_MESSAGE_SOURCE,
   type Capabilities,
   type CreateUserMessageFn,
   type DefineToolFn,

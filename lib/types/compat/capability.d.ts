@@ -15,6 +15,26 @@
  */
 import type { createUserMessage, ContentBlock, FinishReason, StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { defineTool } from '@deepseek-ai/dsh-tools';
+declare module '@deepseek-ai/dsh-llm' {
+    interface MessageSourceMap {
+        /** User-role messages produced by this plugin (dsh 0.2 producer kind). */
+        'prompt-optimizer': {
+            kind: 'prompt-optimizer';
+        };
+    }
+}
+/**
+ * Producer source for every user-role message this plugin builds.
+ *
+ * dsh 0.2 removed the shared catch-all `plugin` kind: `MessageSourceMap` is
+ * merge-extensible and each producer declares its own `kind` (above), so the
+ * attribution survives in the durable log instead of collapsing to `user`.
+ * Consumers fall through unknown kinds, and `createUserMessage` does not
+ * validate the tag at runtime.
+ */
+export declare const PROMPT_OPTIMIZER_MESSAGE_SOURCE: {
+    readonly kind: "prompt-optimizer";
+};
 /** The host function used to declare a tool. */
 export type DefineToolFn = typeof defineTool;
 /** The host function used to build a user message block. */
