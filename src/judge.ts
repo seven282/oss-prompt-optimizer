@@ -291,6 +291,43 @@ function normalizeId(raw: string): string {
 }
 
 /**
+ * Dimension-name aliases judges actually emit instead of the slug: the
+ * Chinese rubric names (the system prompt lists `- fidelity（权重 …）：忠实度：…`,
+ * so models answer with the Chinese name), English words with spaces, and
+ * the parenthesized forms. Mapping an alias to its slug recovers a score the
+ * model did give; it never invents one — an unmapped name stays fabricated.
+ */
+const DIMENSION_ALIASES: Readonly<Record<string, string>> = {
+  '具体性': 'specificity',
+  '背景完整度': 'context',
+  '背景': 'context',
+  '产出契约': 'output-contract',
+  '输出契约': 'output-contract',
+  'output contract': 'output-contract',
+  'contract': 'output-contract',
+  '忠实度': 'fidelity',
+  '精简度': 'economy',
+  '经济性': 'economy',
+  '安全性': 'safety',
+  '安全边界': 'safety',
+}
+
+/**
+ * Resolve a judge-written dimension header to a rubric slug: strip a leading
+ * enumeration (`5-output-contract`), prefer a parenthesized slug
+ * (`产出契约 (output-contract)` / `economy（精简度）`), then the alias table.
+ * Returns the normalized raw token when nothing maps, so fabricated-name
+ * diagnostics keep naming what the model actually wrote.
+ */
+function resolveDimensionId(raw: string): string {
+  const token = normalizeId(raw).replace(/^\d+\s*[-.、]\s*/, '')
+  const parenthesized = /[（(]\s*([a-z][a-z0-9-]*)\s*[）)]/.exec(token)
+  if (parenthesized !== null) return parenthesized[1]!
+  const bare = token.replace(/[（(][^）)]*[）)]/g, '').trim()
+  return DIMENSION_ALIASES[bare] ?? DIMENSION_ALIASES[token] ?? bare.replace(/\s+/g, '-')
+}
+
+/**
  * Parse a judge answer into a report.
  *
  * Deliberately strict — every rule here exists because the loose alternative
@@ -314,10 +351,10 @@ export function parseJudgeReport(
   const seen = new Set<string>()
 
   // A block starts at a dimension header and runs to the next one.
-  const headerRe = /^[ \t]*(?:维度|Dimension)[ \t]*[:：][ \t]*(\S+)[ \t]*$/gim
+  const headerRe = /^[ \t]*(?:维度|Dimension)[ \t]*[:：][ \t]*(\S.*?)[ \t]*$/gim
   const headers: { id: string; start: number; end: number }[] = []
   for (const match of text.matchAll(headerRe)) {
-    headers.push({ id: normalizeId(match[1] ?? ''), start: match.index ?? 0, end: (match.index ?? 0) + match[0].length })
+    headers.push({ id: resolveDimensionId(match[1] ?? ''), start: match.index ?? 0, end: (match.index ?? 0) + match[0].length })
   }
 
   // Every dropped block is named, so a report can say WHY a dimension is
