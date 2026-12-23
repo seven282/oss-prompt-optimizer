@@ -112,9 +112,12 @@ are scanned deterministically, the meta-prompt demands verbatim preservation, an
 checked in code — a dropped or renamed variable retries with a diagnosis (error code
 `VARIABLES_MISSING`); iteration unions the previous result's and the instruction's variables.
 The skeleton's top principles are moderate optimization and fidelity: stated constraints are
-never weakened, unspecified points never assume one answer; execution-critical gaps become "To
-be supplied: …" placeholders, non-critical details use defaults labeled "Assumption: …", and no
-stack, numbers, or audience is invented. Japanese instructions (kana ≥10%) use the English role
+never weakened; unknowns are defaults-first — method, structure, length and quality bar are
+filled with defaults labeled "Assumption: …", an unstated audience becomes an explicit general
+audience, and only factual key inputs with no usable default become "To be supplied: …"
+placeholders paired with the default handling. No facts, numbers, or stated stack are invented.
+An element checklist (role / task step chain / context / format) is verified item by item, gaps
+filled with defaults rather than left blank. Japanese instructions (kana ≥10%) use the English role
 document, with an explicit rule retaining Japanese output.
 
 ## Model routing

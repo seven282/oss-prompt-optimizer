@@ -84,8 +84,9 @@ takes effect. Then pick any entry point:
   English ones the English document; `/optimize --language` pins or restores detection.
 - **Variable fidelity** — `{{variables}}` in your draft are scanned deterministically and must
   survive verbatim; the output is checked in code and a dropped/renamed variable retries with a
-  diagnosis. Execution-critical gaps become "To be supplied" placeholders — no invented stack,
-  numbers, or audience.
+  diagnosis. Unknowns are filled defaults-first (labeled "Assumption"); only factual key inputs
+  become "To be supplied" placeholders with the default handling stated — no invented facts,
+  numbers, or stated stack.
 - **Three-part role definition** — the role is written as identity + capability + behavior (no
   "you are" prefix required), with a per-task-type tip (code → capability, writing → identity +
   genre, analysis → identity + method, ops → behavior + steps).
