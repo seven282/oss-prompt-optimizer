@@ -1,0 +1,55 @@
+name: Artifact cleanup
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only list artifacts that would be deleted'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete artifacts older than 7 days
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          # Scheduled runs have no input and delete for real;
+          # manual runs default to dry_run=true.
+          dry_run="${DRY_RUN:-false}"
+          cutoff="$(date -u -d '7 days ago' +%s)"
+          echo "dry_run=${dry_run} cutoff=$(date -u -d "@${cutoff}" +%Y-%m-%dT%H:%M:%SZ)"
+          keep_run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          echo "Keeping artifacts of latest successful main run: ${keep_run:-none}"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | [.id, .name, .size_in_bytes, .created_at, .expired, .workflow_run.id] | @tsv' > artifacts.tsv
+          count=0
+          total_bytes=0
+          while IFS=$'\t' read -r id name size created_at expired run_id; do
+            [ "${expired}" = "true" ] && continue
+            [ -n "${keep_run}" ] && [ "${run_id}" = "${keep_run}" ] && continue
+            created_epoch="$(date -u -d "${created_at}" +%s)"
+            if [ "${created_epoch}" -lt "${cutoff}" ]; then
+              count=$((count + 1))
+              total_bytes=$((total_bytes + size))
+              echo "artifact id=${id} name=${name} size_in_bytes=${size} created_at=${created_at} run_id=${run_id}"
+              if [ "${dry_run}" = "true" ]; then
+                echo "[dry-run] would delete artifact ${id}"
+              else
+                gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}"
+                echo "deleted artifact ${id}"
+              fi
+            fi
+          done < artifacts.tsv
+          echo "Summary: dry_run=${dry_run} artifacts_to_delete=${count} total_size_in_bytes=${total_bytes}"
+          awk -v bytes="${total_bytes}" 'BEGIN { printf "Summary: total size %.2f MiB\n", bytes / 1048576 }'
