@@ -22,6 +22,16 @@ export interface RubricDimension {
     descriptionZh: string;
     /** What the judge looks at (English role document). */
     descriptionEn: string;
+    /**
+     * Score anchors (P-D): what 5 / 3 / 1 look like on this dimension, in one
+     * line each (`5=…；3=…；1=…`). Anchors pin the scale so two judge models —
+     * or the same model months apart — mean the same thing by a 4; 4 and 2 are
+     * the in-between grades. Optional so externally constructed dimensions
+     * keep compiling; the built-in rubric anchors every dimension.
+     */
+    anchorsZh?: string;
+    /** Score anchors (English role document); see {@link anchorsZh}. */
+    anchorsEn?: string;
     /** Relative weight; normalized over the applicable dimensions. */
     weight: number;
     /**
@@ -107,6 +117,16 @@ export interface JudgeContract {
     outputLanguage?: string;
 }
 /**
+ * Output budget for one judge answer (P-D). Reasoning models spend tokens
+ * thinking before the first scored block, so the old 900 cap truncated real
+ * judge answers mid-rubric (the P-C A/B measured exactly this: completeness
+ * only reached the gate at 4096 with one incomplete-retry). The cap is a
+ * ceiling, not a spend — a judge that finishes in 300 tokens still costs
+ * 300 — so it is set generously and the incomplete-retry in the caller
+ * covers what still truncates.
+ */
+export declare const JUDGE_MAX_TOKENS = 4096;
+/**
  * The judge's system prompt: the rubric, the output contract, and the
  * data-vs-instruction guardrail. Static for a given rubric and language — the
  * scored texts travel in the user message, so this prompt is identical across
@@ -140,3 +160,38 @@ export declare function aggregateJudge(scores: readonly DimensionScore[], dimens
     mean: number | undefined;
     normalized: number | undefined;
 };
+/**
+ * Pairwise judging (P-D): compare two candidates for the SAME instruction
+ * head-to-head instead of scoring each against the rubric in isolation.
+ * Absolute 1–5 scores compress at the top of the scale (the P-C holdout
+ * means sat at 4.5–4.9, where a real quality gap is a fraction of a point);
+ * a forced choice with an explicit tie keeps that gap visible. The caller
+ * runs both presentation orders and only trusts a verdict both orders
+ * agree on — position bias then shows up as disagreement, not as a win.
+ */
+/** One pairwise verdict. `winner` is absent when the answer did not parse. */
+export interface PairwiseVerdict {
+    /** `'A'` / `'B'` = that candidate is better; `'tie'` = no meaningful gap. */
+    winner?: 'A' | 'B' | 'tie';
+    /** The judge's justification, verbatim (required, reason before verdict). */
+    reason: string;
+    /** `true` only when a reason and a verdict both parsed, in that order. */
+    complete: boolean;
+}
+/**
+ * The pairwise judge's system prompt: same rubric and anchors as the
+ * pointwise judge, so the two modes judge by one standard; only the
+ * question changes (which is better, not how good each is).
+ */
+export declare function buildPairwiseSystem(dimensions: readonly RubricDimension[], lang?: MetaLanguage, contract?: JudgeContract): string;
+/**
+ * The pairwise judge's user message: instruction and both candidates, each
+ * in its own data fence so neither candidate can forge the other's label.
+ */
+export declare function buildPairwiseUser(instruction: string, candidateA: string, candidateB: string, lang?: MetaLanguage, contract?: JudgeContract): string;
+/**
+ * Parse a pairwise answer. Same strictness as {@link parseJudgeReport}:
+ * reason before verdict, verdict token exactly `A` / `B` / `tie` / `平局`
+ * (decoration stripped); anything else is incomplete, never guessed.
+ */
+export declare function parsePairwiseVerdict(text: string): PairwiseVerdict;

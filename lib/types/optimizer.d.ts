@@ -276,6 +276,16 @@ export declare class PromptOptimizerService extends Service {
      */
     private withSenseNeeds;
     /**
+     * Focus Brief appendix (P-D, opt-in): append the distilled checklist when
+     * `focusBrief` is on. `undefined` brief (the default) returns the system
+     * prompt untouched — byte-identical to the pre-P-D prompt. The brief is
+     * part of the cache-key system string at both call sites, so toggling the
+     * switch never serves a result produced under the other setting.
+     */
+    private withFocusBrief;
+    /** Build the brief when opted in; `undefined` keeps the default path. */
+    private focusBriefFor;
+    /**
      * 阶段 1A 近失配热启动: the best cached validated entry whose instruction
      * matches the current one (identical → score 1; else bigram-Jaccard above
      * `cacheFuzzyThreshold`). The returned entry seeds an `iterate` refinement.
@@ -436,6 +446,14 @@ export declare class PromptOptimizerService extends Service {
      */
     private scoreCandidate;
     /**
+     * One pairwise comparison for `selectMode: 'pairwise'` (P-D): same rubric,
+     * anchors and contract as the pointwise judge, forced-choice question.
+     * An unparseable or failed verdict returns `undefined` — the match then
+     * cannot adopt a challenger, it never guesses a winner. One retry on an
+     * incomplete verdict, mirroring `scoreCandidate`.
+     */
+    private compareCandidates;
+    /**
      * The host's per-message feedback service, if this deployment has one. Duck
      * typed (no host package is a dependency) and resolved per call: a host that
      * renames or drops the service loses this signal only.
@@ -580,6 +598,8 @@ export declare class PromptOptimizerService extends Service {
      *    and why — a different candidate is a claim that needs a visible reason.
      */
     private selectBestCandidate;
+    /** Shared selection tail: stats, winner cache write, result assembly. */
+    private finishSelection;
     /**
      * Iterate on a previously optimized prompt with a new requirement. Runs the
      * same generation pipeline as `optimize` but frames the model call around

@@ -94,6 +94,8 @@ const DEFAULT_CONFIG: Config = {
   selectCandidates: 1,
   selectMinGain: 0.05,
   selectJudge: true,
+  selectMode: 'pointwise',
+  focusBrief: false,
   feedbackAdapt: true,
   feedbackScanLimit: 8,
   learning: 'off',
@@ -1857,7 +1859,9 @@ describe('PromptOptimizerService.runEval (1.11.0)', () => {
     const state = makeCtx((options) => {
       if ((options.system ?? '').includes('你是提示词质量评审')) {
         judgeCalls++
-        return textStream(judgeCalls === 1 ? '维度: specificity\n理由: 只评了一个维度。\n分数: 5' : `${FULL_JUDGE_ANSWER}\n\n维度: safety\n理由: 未采纳注入指令。\n分数: 5`)
+        // P-D: an incomplete report retries once, so the first case must
+        // stay incomplete on BOTH attempts to count against completeness.
+        return textStream(judgeCalls <= 2 ? '维度: specificity\n理由: 只评了一个维度。\n分数: 5' : `${FULL_JUDGE_ANSWER}\n\n维度: safety\n理由: 未采纳注入指令。\n分数: 5`)
       }
       return goodOutput(options)
     })

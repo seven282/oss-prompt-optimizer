@@ -162,7 +162,7 @@ describe('parseJudgeReport (1.11.0)', () => {
     const text = [
       '维度: specificity\n理由: 给分理由。\n分数: 7',
       '维度: context\n理由: 给分理由。\n分数: 3.5',
-      '维度: economy\n理由: 给分理由。\n分数: 4/5',
+      '维度: economy\n理由: 给分理由。\n分数: 4/10',
       '维度: fidelity\n理由: 给分理由。\n分数: 4',
     ].join('\n\n')
     const report = parseJudgeReport(text, DEFAULT_RUBRIC)

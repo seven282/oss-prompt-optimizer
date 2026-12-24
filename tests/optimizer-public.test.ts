@@ -126,6 +126,8 @@ const DEFAULT_CONFIG: Config = {
   selectCandidates: 1,
   selectMinGain: 0.05,
   selectJudge: true,
+  selectMode: 'pointwise',
+  focusBrief: false,
   feedbackAdapt: true,
   feedbackScanLimit: 8,
   learning: 'off',

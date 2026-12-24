@@ -109,6 +109,10 @@ export interface SelectionSummary {
      * caller never has to infer a decision from numbers.
      */
     reason: 'baseline' | 'gain' | 'only-eligible';
+    /** How the winner was picked (P-D); absent on summaries from before. */
+    mode?: 'pointwise' | 'pairwise';
+    /** Pairwise matches run (pairwise mode only), in decision order. */
+    pairwise?: PairwiseMatch[];
     /** Every candidate's score, in input order. */
     scores: CandidateScore[];
     /** How many candidates passed the deterministic gate. */
@@ -174,3 +178,56 @@ export declare function candidateTemperature(base: number, index: number, max?: 
 export declare function formatSelection(summary: SelectionSummary, lang?: 'zh' | 'en'): string;
 /** Machine-readable token for `/optimize --stats` (numbers only, no prose). */
 export declare function selectionToken(summary: SelectionSummary): string;
+/**
+ * Pairwise selection (P-D, opt-in via `selectMode: 'pairwise'`).
+ *
+ * Pointwise scores compress at the top of the 1–5 scale, so a challenger
+ * that is genuinely better can still fail `minGain` against a baseline the
+ * judge also scored 4.8. Pairwise asks the sharper question — which of
+ * these two is better — and pays for it with position bias, which is why
+ * every match runs in BOTH presentation orders and a challenger is adopted
+ * only when both orders name it. A split verdict is evidence of no
+ * meaningful gap (or of bias), and either way the baseline stands: the
+ * same conservatism `minGain` encodes for pointwise, in verdict form.
+ *
+ * Listwise ranking (all candidates in one call) is deliberately NOT
+ * offered: with at most {@link SELECT_MAX_CANDIDATES} candidates its one
+ * saved call buys unmitigated position bias (the standard mitigation —
+ * permute and re-run — costs what pairwise costs), and one truncated or
+ * unparseable ranking loses every comparison at once, where a failed
+ * pairwise match loses only itself. See docs/eval-ab.md.
+ */
+/** One both-orders match between two candidates. */
+export interface PairwiseMatch {
+    /** Index of the candidate defended (baseline or current champion). */
+    holder: number;
+    /** Index of the candidate challenging it. */
+    challenger: number;
+    /**
+     * Verdicts in presentation order: `[holder-first, challenger-first]`,
+     * each naming the winning candidate INDEX, `'tie'`, or `undefined` when
+     * that call did not produce a parseable verdict.
+     */
+    verdicts: [number | 'tie' | undefined, number | 'tie' | undefined];
+    /** `true` only when both orders named the challenger. */
+    challengerWon: boolean;
+}
+/**
+ * The compare callback: given two candidates in presentation order, return
+ * which is better (`'A'` = first, `'B'` = second, `'tie'`), or `undefined`
+ * when the judge call failed or did not parse.
+ */
+export type PairwiseCompareFn = (first: Candidate, second: Candidate) => Promise<'A' | 'B' | 'tie' | undefined>;
+/**
+ * Pick a winner pairwise. Gates decide eligibility first, exactly as in
+ * pointwise mode. Candidate 0 is the baseline when it passes the gate;
+ * every other gate-passing candidate challenges it in both orders, and
+ * challengers that beat it both ways then face each other king-of-the-hill
+ * (earlier index holds first, so a split verdict keeps the earlier draw).
+ * When the baseline fails the gate, the first gate-passing candidate holds
+ * and the reason says `only-eligible` unless a challenger takes it over.
+ *
+ * Matches run sequentially: each verdict decides the next pairing, and the
+ * count is bounded (at most `2·(N−1)` compare calls for N ≤ 5).
+ */
+export declare function selectPairwise(candidates: readonly Candidate[], gate: CandidateGateFn, compare: PairwiseCompareFn): Promise<SelectionSummary>;

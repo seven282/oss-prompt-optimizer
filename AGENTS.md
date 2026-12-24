@@ -83,12 +83,13 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 | `src/situation.ts` | 情境画像（角色/任务/目标）、子类检测、目标对齐与漂移；会话级目标沿用为**内存 registry**（TTL 30 分钟） | 重启即清空是**有意设计**——勿引入文件/Redis 持久化 |
 | `src/local.ts` | 本地模板路径：`localTemplateGate` 门控 + `buildLocalTemplate` 纯函数渲染（零 token，按 `outputStyle` 渲染四要素） | 供 `optimizer.ts` 与 `/template <场景> <指令>` 预填共用 |
 | `src/context.ts` / `cache.ts` / `errors.ts` / `fence.ts` | 上下文采集（说话人标签、丢最旧保最新）/ LRU+TTL 缓存 / 稳定错误码 / 确定性数据围栏 | — |
+| `src/focus.ts` | Focus Brief + patchPlan（P-D，`focusBrief` 默认关）：确定性提炼目标/硬约束/必须保留/未知默认成清单注入，重试诊断改编号修补计划 | 关时 system 逐字不变；零模型调用，不复述进产出 |
 | `src/shortcut.ts` / `src/history.ts` | 快捷键解析/冲突（保留组合不绑定）/ opt-in 历史收藏（默认关、收藏不自动淘汰、上限裁剪） | 历史原文仅 `historyEnabled` 开启才落 `state.json`；非法快捷键不抢键 |
 | `src/references.ts` / `src/clarify.ts` | 引用展开（默认关、白名单根、拒绝有报告，内容进上下文围栏作纯数据）/ 确定性澄清问题（默认关、不阻塞、零模型调用） | 展开内容不拼指令、不落盘；`@session` 不按 id 检索其他会话 |
 | `src/events.ts` | 生命周期事件名 + 载荷里的模型身份：`GenAiSignal`（OTel 规范属性名）与 `ModelRoute`（可移植路由，`reasoningEffort` 走字符串） | **不让宿主类型渗进发布的 `.d.ts`** |
-| `src/judge.ts` | 加权 rubric 判官：`DEFAULT_RUBRIC`、`buildJudgeSystem`/`buildJudgeUser`、`parseJudgeReport`（先理由后分数、整数分、不完整即不采信）、`aggregateJudge` | `resolveRubric` 遇未知维度 id **加载即抛错** |
+| `src/judge.ts` | 加权 rubric 判官：`DEFAULT_RUBRIC`（每维度 5/3/1 锚点）、`buildJudgeSystem`/`buildJudgeUser`、`parseJudgeReport`（先理由后分数、整数分、容错回收中文名/`4分`/`4/5`、不完整即不采信）、pairwise `buildPairwise*`/`parsePairwiseVerdict`、`JUDGE_MAX_TOKENS=4096` | `resolveRubric` 遇未知维度 id **加载即抛错**；锚点进 eval 指纹，改锚点即换度量口径 |
 | `src/eval.ts` | 评测 harness：`GOLDEN_SET`（26 例 / 8 core / 13 注入探针，held-out）、`checkDeterministic`、`buildRun`/`compareToBaseline`/`formatEvalRun`、`mineSessionInstructions` | **只存长度与分数，指令原文永不入库** |
-| `src/select.ts` | best-of-N 纯排序层：`selectCandidatePure`（门控先行、未超过 `minGain` 保基线）、`scoreCandidates`、`candidateTemperature`（`base + i·0.35`）、`structuralScore` | 判官经回调注入，本文件无宿主依赖 |
+| `src/select.ts` | best-of-N 纯排序层：`selectCandidatePure`（门控先行、未超过 `minGain` 保基线）、`selectPairwise`（P-D opt-in：双序一致才换人、king-of-the-hill；listwise 不提供，理由见 `docs/eval-ab.md`）、`scoreCandidates`、`candidateTemperature`（`base + i·0.35`）、`structuralScore` | 判官经回调注入，本文件无宿主依赖 |
 | `src/feedback.ts` | 宿主 `messageFeedback.list` 的只读计数层：`normalizeItem`/`feedbackItems`/`mergeItems`（计数为替换而非累加）、`isStale`（60s TTL）、`feedbackBias` | **备注原文永不复制**——只记 rating、category、是否含备注 |
 | `src/optimizer.ts` | 服务本体 `PromptOptimizerService`：只做编排（状态、校验/截断、重试管线、事件、路由） | 失败返回原文+错误说明**不 throw**；`judgeRoute === undefined` 是「跑不跑判官」的唯一开关 |
 | `src/tool.ts` / `hook.ts` / `command.ts` | `prompt_optimize` 工具 / `agent/pre-step` 自动优化钩子 / 三个命令（`/optimize`、`/optimize-eval`、`/template`） | 命令改名需同步 `client.js`、README、钩子前缀默认值，一次原子变更 |

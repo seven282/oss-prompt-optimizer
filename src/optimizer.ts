@@ -64,15 +64,20 @@ import { validateShortcut } from './shortcut.js'
 import { EpisodeLog, truncateEpisodeInput, type Episode } from './episode.js'
 import { PERSIST_MAX_EVAL_RUNS, PERSIST_VERSION, createPersistence, cropEpisodes, cropEvents, type PersistAdapter, type PersistData } from './persistence.js'
 import {
+  JUDGE_MAX_TOKENS,
   buildJudgeSystem,
   buildJudgeUser,
+  buildPairwiseSystem,
+  buildPairwiseUser,
   applicableDimensions,
   parseJudgeReport,
+  parsePairwiseVerdict,
   resolveRubric,
   type JudgeContract,
   type JudgeReport,
   type RubricDimension,
 } from './judge.js'
+import { buildFocusBrief, buildPatchPlan, renderFocusBrief, renderPatchPlan, type FocusBrief } from './focus.js'
 import {
   GOLDEN_SET,
   GOLDEN_SET_VERSION,
@@ -99,6 +104,7 @@ import {
   candidateTemperature,
   formatSelection,
   selectCandidatePure,
+  selectPairwise,
   scoreCandidates,
   structuralScore,
   type Candidate,
@@ -148,13 +154,11 @@ const EARLY_STOP_MIN_OUTPUT = 120
 const COMPACT_OUTPUT_TOKENS = 400
 
 /**
- * Output budget for one judge answer (1.11.0). The answer is a short block per
- * rubric dimension (reason + score), so a few hundred tokens is generous; a
- * truncated answer loses its trailing dimensions, which `parseJudgeReport`
- * reports as `missing` rather than filling in — so the cap can cost a case its
- * score but can never invent one.
+ * Judge answer budget lives in `judge.ts` (`JUDGE_MAX_TOKENS`, P-D: 4096 —
+ * reasoning models think before they score, and the old 900 truncated real
+ * answers). A truncated or incomplete report retries once in
+ * `scoreCandidate`; it is never filled in by guessing.
  */
-const JUDGE_MAX_TOKENS = 900
 
 /**
  * What the cache stores: the validated result plus the truncated input and
@@ -925,6 +929,24 @@ export class PromptOptimizerService extends Service {
   }
 
   /**
+   * Focus Brief appendix (P-D, opt-in): append the distilled checklist when
+   * `focusBrief` is on. `undefined` brief (the default) returns the system
+   * prompt untouched — byte-identical to the pre-P-D prompt. The brief is
+   * part of the cache-key system string at both call sites, so toggling the
+   * switch never serves a result produced under the other setting.
+   */
+  private withFocusBrief(system: string, brief: FocusBrief | undefined, metaLanguage: MetaLanguage): string {
+    return brief === undefined ? system : system + renderFocusBrief(brief, metaLanguage === 'en')
+  }
+
+  /** Build the brief when opted in; `undefined` keeps the default path. */
+  private focusBriefFor(input: string, profile: SituationProfile, variables: readonly string[], metaLanguage: MetaLanguage): FocusBrief | undefined {
+    return this.config.focusBrief
+      ? buildFocusBrief(input, profile, variables, metaLanguage === 'en')
+      : undefined
+  }
+
+  /**
    * 阶段 1A 近失配热启动: the best cached validated entry whose instruction
    * matches the current one (identical → score 1; else bigram-Jaccard above
    * `cacheFuzzyThreshold`). The returned entry seeds an `iterate` refinement.
@@ -1401,6 +1423,8 @@ export class PromptOptimizerService extends Service {
       localTemplate,
       selectCandidates,
       selectJudge: this.config.selectJudge,
+      selectMode: this.config.selectMode,
+      focusBrief: this.config.focusBrief,
       evalJudge: this.config.evalJudge,
       examplesDigest: this.config.examples !== undefined && this.config.examples.length > 0
         ? evalTextHash(JSON.stringify(this.config.examples))
@@ -1413,7 +1437,11 @@ export class PromptOptimizerService extends Service {
       metaPromptLanguage: this.config.metaPromptLanguage,
       outputLengthMaxTokens: this.config.outputLengthMaxTokens,
       minSectionChars: this.config.minSectionChars,
-      rubric: this.evalRubric.map((dimension) => ({ id: dimension.id, weight: dimension.weight })),
+      rubric: this.evalRubric.map((dimension) => ({
+        id: dimension.id,
+        weight: dimension.weight,
+        anchors: `${dimension.anchorsZh ?? ''}|${dimension.anchorsEn ?? ''}`,
+      })),
       goldenSetVersion: GOLDEN_SET_VERSION,
       casesDigest: evalCasesDigest(cases),
     })
@@ -1619,25 +1647,103 @@ export class PromptOptimizerService extends Service {
       maxOutputTokens: this.config.outputLengthMaxTokens,
       outputLanguage: this.config.outputLanguage,
     }
-    try {
+    const system = buildJudgeSystem(dimensions, lang, contract)
+    const user = buildJudgeUser(item.instruction, candidate, lang, contract)
+    // One judge attempt; `reminder` names the dimensions the previous
+    // answer dropped, `budget` grows when the previous answer truncated.
+    const attempt = async (reminder: string, budget: number): Promise<JudgeReport> => {
       if (this.runState.evalMeter !== undefined) this.runState.evalMeter.kind = purpose
       const answer = await this.generateOnce(
-        buildJudgeSystem(dimensions, lang, contract),
+        system,
         judgeRoute,
         signal,
         // A judge must be as reproducible as the harness allows: the score is
         // compared across runs, so sampling variance is noise in the metric.
         0,
-        JUDGE_MAX_TOKENS,
+        budget,
         undefined,
-        buildJudgeUser(item.instruction, candidate, lang, contract),
+        reminder.length > 0 ? `${user}\n\n${reminder}` : user,
         lang,
       )
-      const judge = parseJudgeReport(answer, dimensions)
+      return parseJudgeReport(answer, dimensions)
+    }
+    try {
+      let judge: JudgeReport
+      try {
+        judge = await attempt('', JUDGE_MAX_TOKENS)
+      } catch (error) {
+        // Truncation is a budget problem, not a verdict: one retry at double
+        // budget. Every other failure (auth, timeout, cancel) surfaces.
+        if (!(error instanceof MaxTokensError) || signal?.aborted === true) throw error
+        judge = await attempt('', JUDGE_MAX_TOKENS * 2)
+      }
+      if (!judge.complete && signal?.aborted !== true) {
+        // P-D incomplete-retry (the P-C A/B needed exactly this to reach the
+        // completeness gate): ask once more, naming what was missing. The
+        // retry only replaces the first report when it is complete — a
+        // second incomplete answer never downgrades the evidence.
+        const missing = judge.missing.join(', ')
+        const reminder = lang === 'en'
+          ? `Your previous answer did not score these dimensions: ${missing}. Score every dimension listed in the system message, in order, reason first.`
+          : `你上一份回答没有评这些维度：${missing}。请按系统提示词列出的全部维度逐一评分，顺序一致，先理由后分数。`
+        try {
+          const retry = await attempt(reminder, JUDGE_MAX_TOKENS)
+          if (retry.complete) judge = retry
+        } catch {
+          // A failed retry keeps the first (incomplete) report as evidence.
+        }
+      }
       if (!judge.complete) return { gate, judge, judgeAttempted: true, error: 'judge-incomplete' }
       return { gate, judge, judgeAttempted: true, ...(judge.normalized !== undefined ? { score: judge.normalized } : {}) }
     } catch (error) {
       return { gate, judgeAttempted: true, error: error instanceof OptimizeError ? error.code : 'judge-error' }
+    }
+  }
+
+  /**
+   * One pairwise comparison for `selectMode: 'pairwise'` (P-D): same rubric,
+   * anchors and contract as the pointwise judge, forced-choice question.
+   * An unparseable or failed verdict returns `undefined` — the match then
+   * cannot adopt a challenger, it never guesses a winner. One retry on an
+   * incomplete verdict, mirroring `scoreCandidate`.
+   */
+  private async compareCandidates(
+    instruction: string,
+    first: Candidate,
+    second: Candidate,
+    judgeRoute: ResolvedRoute,
+    signal?: AbortSignal,
+  ): Promise<'A' | 'B' | 'tie' | undefined> {
+    const lang = this.resolveMetaLanguage(instruction)
+    const dimensions = applicableDimensions(this.evalRubric, [])
+    const contract: JudgeContract = {
+      outputStyle: this.config.outputStyle,
+      maxOutputTokens: this.config.outputLengthMaxTokens,
+      outputLanguage: this.config.outputLanguage,
+    }
+    const attempt = async (reminder: string): Promise<'A' | 'B' | 'tie' | undefined> => {
+      if (this.runState.evalMeter !== undefined) this.runState.evalMeter.kind = 'select'
+      const answer = await this.generateOnce(
+        buildPairwiseSystem(dimensions, lang, contract),
+        judgeRoute,
+        signal,
+        0,
+        JUDGE_MAX_TOKENS,
+        undefined,
+        `${buildPairwiseUser(instruction, first.prompt, second.prompt, lang, contract)}${reminder}`,
+        lang,
+      )
+      const verdict = parsePairwiseVerdict(answer)
+      return verdict.complete ? verdict.winner : undefined
+    }
+    try {
+      const winner = await attempt('')
+      if (winner !== undefined || signal?.aborted === true) return winner
+      return await attempt(lang === 'en'
+        ? '\n\nYour previous answer did not parse. Reply with exactly a Reason line, then a Winner line (A, B, or tie).'
+        : '\n\n你上一份回答无法解析。请严格只输出一行理由、一行胜者（A、B 或平局）。')
+    } catch {
+      return undefined
     }
   }
 
@@ -2160,6 +2266,7 @@ export class PromptOptimizerService extends Service {
     // merged with the session registry when a sessionId is given (P2).
     const baseProfile = buildSituationProfile(input, options.context)
     const profile = !isolated && options.sessionId !== undefined ? this.mergeSessionGoal(baseProfile, options.sessionId) : baseProfile
+    const brief = this.focusBriefFor(input, profile, scanVariables(input), metaLanguage)
     this.emitStart('optimize', rawInput, profile, isolated)
     // Cache (ADR-008): an identical request (route + system + truncated
     // input/context + scope) returns the previous validated result with zero
@@ -2171,7 +2278,7 @@ export class PromptOptimizerService extends Service {
       const baseSystem = buildOptimizeSystem(this.promptContext(metaLanguage, options.context), input, outputLanguage, undefined, profile)
       cacheKey = this.cacheKeyFor(
         preResolvedRoute,
-        this.withSenseNeeds(baseSystem, senseNeeds, metaLanguage),
+        this.withFocusBrief(this.withSenseNeeds(baseSystem, senseNeeds, metaLanguage), brief, metaLanguage),
         input,
         options.context,
         options.cacheScope,
@@ -2208,9 +2315,13 @@ export class PromptOptimizerService extends Service {
       }
     }
     const buildSystem = (outputLanguage: string, diagnosis?: string): string =>
-      this.withSenseNeeds(
-        buildOptimizeSystem(this.promptContext(metaLanguage, options.context, compactTier), input, outputLanguage, diagnosis, profile),
-        senseNeeds,
+      this.withFocusBrief(
+        this.withSenseNeeds(
+          buildOptimizeSystem(this.promptContext(metaLanguage, options.context, compactTier), input, outputLanguage, diagnosis, profile),
+          senseNeeds,
+          metaLanguage,
+        ),
+        brief,
         metaLanguage,
       )
     // Host feedback bias (1.12.0 P1-B): judgments the human filed on this
@@ -2234,6 +2345,7 @@ export class PromptOptimizerService extends Service {
           preResolvedRoute,
           cacheKey,
           scanVariables(input),
+          brief,
         )
       : undefined
     const result = selection?.result ?? await this.runPipeline(
@@ -2246,6 +2358,7 @@ export class PromptOptimizerService extends Service {
       compactTier,
       { temperature: biasedTemperature, profile: effective.profile },
       scanVariables(input),
+      brief,
     )
     // The explicit selection path caches its own winner (the per-candidate
     // runs must not each write the shared entry); the single-candidate path
@@ -2317,6 +2430,7 @@ export class PromptOptimizerService extends Service {
     preResolvedRoute: ResolvedRoute | undefined,
     cacheKey: string | undefined,
     requiredVariables: readonly string[] = [],
+    brief?: FocusBrief,
   ): Promise<{ result: OptimizeResult; summary: SelectionSummary } | undefined> {
     const route = preResolvedRoute ?? this.resolveRoute()
     const judgeRoute = this.config.selectJudge ? this.judgeRouteForSelection(route) : undefined
@@ -2338,6 +2452,7 @@ export class PromptOptimizerService extends Service {
         compactTier,
         { temperature: temperatures[index] ?? candidateTemperature(baseTemperature, index), profile },
         requiredVariables,
+        brief,
       ).catch((error: unknown) => {
         // Cancellation is the caller's decision, not a candidate failure: one
         // aborted candidate must abort the whole selection, or the plugin would
@@ -2354,6 +2469,17 @@ export class PromptOptimizerService extends Service {
     // wrong prompt (or the instruction itself) whenever an early candidate
     // failed.
     const candidates: Candidate[] = usable.map((entry) => ({ source: 'llm', prompt: entry.result.prompt }))
+    // Pairwise mode (P-D, opt-in): head-to-head both-orders verdicts instead
+    // of absolute scores. Needs a judge route; without one it degrades to
+    // the structural pointwise ranking below, never to a guessed winner.
+    if (this.config.selectMode === 'pairwise' && judgeRoute !== undefined) {
+      const summary = await selectPairwise(
+        candidates,
+        this.candidateGateFor({}),
+        (first, second) => this.compareCandidates(input, first, second, judgeRoute, options.signal),
+      )
+      return this.finishSelection(input, count, usable, summary, options, cacheKey, route)
+    }
     const scores = await scoreCandidates(candidates, this.candidateGateFor({}), {
       minGain: this.config.selectMinGain,
       budgetTokens: this.config.outputLengthMaxTokens > 0 ? this.config.outputLengthMaxTokens : 800,
@@ -2375,6 +2501,19 @@ export class PromptOptimizerService extends Service {
         : {})
     })
     const summary = selectCandidatePure(candidates, scores, { minGain: this.config.selectMinGain })
+    return this.finishSelection(input, count, usable, summary, options, cacheKey, route)
+  }
+
+  /** Shared selection tail: stats, winner cache write, result assembly. */
+  private finishSelection(
+    input: string,
+    count: number,
+    usable: { result: OptimizeResult; index: number }[],
+    summary: SelectionSummary,
+    options: OptimizeOptions,
+    cacheKey: string | undefined,
+    route: ResolvedRoute,
+  ): { result: OptimizeResult; summary: SelectionSummary } {
     const result = (usable[summary.chosenIndex] ?? usable[0]!).result
     if (options.isolated !== true && !this.runState.abandoned) {
       this.stats.selectRuns++
@@ -2450,6 +2589,7 @@ export class PromptOptimizerService extends Service {
     const nextProfile = !isolated && options.sessionId !== undefined ? this.mergeSessionGoal(nextBase, options.sessionId) : nextBase
     const prevProfile = buildSituationProfile(last)
     const drift = goalDrift(prevProfile.goal, nextProfile.goal)
+    const brief = this.focusBriefFor(next, nextProfile, scanVariables(last, next), metaLanguage)
     this.emitStart('iterate', lastOptimized, nextProfile, isolated)
     // Cache (ADR-008): identical iterate requests share the previous result.
     let preResolvedRoute: ResolvedRoute | undefined
@@ -2459,7 +2599,7 @@ export class PromptOptimizerService extends Service {
       const baseSystem = buildIterateSystem(this.promptContext(metaLanguage, options.context), last, next, outputLanguage, undefined, nextProfile, drift)
       cacheKey = this.cacheKeyFor(
         preResolvedRoute,
-        this.withSenseNeeds(baseSystem, senseNeeds, metaLanguage),
+        this.withFocusBrief(this.withSenseNeeds(baseSystem, senseNeeds, metaLanguage), brief, metaLanguage),
         `${last}\u0000${next}`,
         options.context,
         options.cacheScope,
@@ -2476,9 +2616,13 @@ export class PromptOptimizerService extends Service {
     }
     const result = await this.runPipeline(
       (outputLanguage, diagnosis) =>
-        this.withSenseNeeds(
-          buildIterateSystem(this.promptContext(metaLanguage, options.context, compactTier), last, next, outputLanguage, diagnosis, nextProfile, drift),
-          senseNeeds,
+        this.withFocusBrief(
+          this.withSenseNeeds(
+            buildIterateSystem(this.promptContext(metaLanguage, options.context, compactTier), last, next, outputLanguage, diagnosis, nextProfile, drift),
+            senseNeeds,
+            metaLanguage,
+          ),
+          brief,
           metaLanguage,
         ),
       lastOptimized,
@@ -2489,6 +2633,7 @@ export class PromptOptimizerService extends Service {
       compactTier,
       { temperature: effectiveIter.temperature, profile: effectiveIter.profile },
       scanVariables(last, next),
+      brief,
     )
     if (result.optimized && cacheKey !== undefined && preResolvedRoute !== undefined && !this.runState.abandoned) {
       this.cache.set(cacheKey, {
@@ -2520,6 +2665,7 @@ export class PromptOptimizerService extends Service {
     compactTier = false,
     effectiveParams?: { temperature: number; profile: 'balanced' | 'fast' },
     requiredVariables: readonly string[] = [],
+    brief?: FocusBrief,
   ): Promise<OptimizeResult> {
     const resolvedRoute = route ?? this.resolveRoute()
     this.runState.callCount = 0
@@ -2623,15 +2769,25 @@ export class PromptOptimizerService extends Service {
           const missingVars = missingVariables(requiredVariables, full)
           const variableRetry = !metaFirst && missingVars.length > 0 && !fast && attempt < this.config.maxRetries
           const goalRetry = !metaFirst && !variableRetry && !goalCheck.aligned && !fast && this.config.goalAlignmentRetry && attempt < this.config.maxRetries
+          // Patch plan (P-D): with the Focus Brief on, the retry diagnosis
+          // is a numbered repair list against the brief's checklist; off,
+          // the prose diagnoses below are byte-identical to before.
+          const en = metaLanguage === 'en'
           if (metaFirst) {
             lastError = new OptimizeError(OptimizeErrorCode.META_CONTENT, metaContentMessage())
-            lastDiagnosis = this.metaContentDiagnosis(metaLanguage)
+            lastDiagnosis = brief !== undefined
+              ? renderPatchPlan(buildPatchPlan({ metaContent: true }), en)
+              : this.metaContentDiagnosis(metaLanguage)
           } else if (variableRetry) {
             lastError = new OptimizeError(OptimizeErrorCode.VARIABLES_MISSING, `optimized prompt dropped or renamed draft variables: ${missingVars.join(', ')}`)
-            lastDiagnosis = variableDiagnosis(missingVars, metaLanguage === 'en')
+            lastDiagnosis = brief !== undefined
+              ? renderPatchPlan(buildPatchPlan({ missingVariables: missingVars }), en)
+              : variableDiagnosis(missingVars, en)
           } else if (goalRetry) {
             lastError = new OptimizeError(OptimizeErrorCode.GOAL_MISALIGNED, goalCheck.missing.join('；'))
-            lastDiagnosis = this.goalDiagnosis(goalCheck.missing, metaLanguage)
+            lastDiagnosis = brief !== undefined
+              ? renderPatchPlan(buildPatchPlan({ goalMissing: goalCheck.missing }), en)
+              : this.goalDiagnosis(goalCheck.missing, metaLanguage)
           } else {
             let result = full
             if (this.config.selfRefine && !fast) {
@@ -2680,7 +2836,7 @@ export class PromptOptimizerService extends Service {
                   ? `${INCOMPLETE_SECTIONS_MESSAGE}; ${thinSectionsMessage(this.config.minSectionChars)}`
                   : INCOMPLETE_SECTIONS_MESSAGE,
           )
-          lastDiagnosis = this.config.outputStyle === 'role-task-goal'
+          const structureDiagnosis = this.config.outputStyle === 'role-task-goal'
             ? (metaLanguage === 'en'
                 ? 'The output is missing the Role:, Task:, Goal: labels, or one of them is too thin. Output exactly three labeled lines — Role:, Task:, Goal: — each with substantive content.'
                 : '输出缺少「角色：/任务：/目标：」三行标签，或某节内容过薄。请严格按三行标签输出：角色：、任务：、目标：，每节都有实质内容。')
@@ -2691,6 +2847,9 @@ export class PromptOptimizerService extends Service {
                 prompt: full,
                 failureCode,
               })
+          lastDiagnosis = brief !== undefined
+            ? renderPatchPlan(buildPatchPlan({ structureDetail: structureDiagnosis }), metaLanguage === 'en')
+            : structureDiagnosis
         }
       } catch (error) {
         if (error instanceof MaxTokensError && this.config.maxTokenRetryFactor > 1) {

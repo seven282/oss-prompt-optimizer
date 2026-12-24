@@ -638,6 +638,10 @@ export interface EvalFingerprintInput {
   /** Effective candidate count for the run (eval default 1). */
   selectCandidates: number
   selectJudge: boolean
+  /** Selection ranking mode (P-D); absent = `pointwise` (pre-P-D callers). */
+  selectMode?: string
+  /** Focus Brief injection on/off (P-D); absent = off. */
+  focusBrief?: boolean
   evalJudge: boolean
   /** Hash of the configured examples, or a marker when built-ins/none apply. */
   examplesDigest: string
@@ -652,8 +656,12 @@ export interface EvalFingerprintInput {
   /** Soft output-length budget in tokens (`outputLengthMaxTokens`). */
   outputLengthMaxTokens: number
   minSectionChars: number
-  /** Rubric dimensions as `id:weight` pairs (order-insensitive). */
-  rubric: readonly { id: string; weight: number }[]
+  /**
+   * Rubric dimensions as `id:weight` pairs (order-insensitive). `anchors`
+   * carries the dimension's score-anchor text when present (P-D): anchors
+   * change what the judge means by a score, so they belong in the digest.
+   */
+  rubric: readonly { id: string; weight: number; anchors?: string }[]
   goldenSetVersion: string
   /** Hash over the exact case set that ran (ids + instructions + expectations). */
   casesDigest: string
@@ -668,7 +676,7 @@ export interface EvalFingerprintInput {
 export function evalConfigFingerprint(input: EvalFingerprintInput): string {
   const rubric = [...input.rubric]
     .sort((a, b) => a.id.localeCompare(b.id))
-    .map((dimension) => `${dimension.id}:${dimension.weight}`)
+    .map((dimension) => `${dimension.id}:${dimension.weight}:${dimension.anchors === undefined ? '' : evalTextHash(dimension.anchors)}`)
     .join(',')
   const canonical = [
     `style=${input.outputStyle}`,
@@ -677,6 +685,8 @@ export function evalConfigFingerprint(input: EvalFingerprintInput): string {
     `local=${input.localTemplate}`,
     `select=${input.selectCandidates}`,
     `selectJudge=${input.selectJudge}`,
+    `selectMode=${input.selectMode ?? 'pointwise'}`,
+    `focusBrief=${input.focusBrief ?? false}`,
     `evalJudge=${input.evalJudge}`,
     `examples=${input.examplesDigest}`,
     `builtinExamples=${input.builtinExamples}`,
