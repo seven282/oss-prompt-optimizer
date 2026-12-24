@@ -165,6 +165,7 @@ jobs:
           # Missing evidence is a failed leg, not a warning: a green run
           # without its E3 record would silently void the verdict.
           if-no-files-found: error
+          retention-days: 7
 
   # Advisory for findings, blocking for infrastructure: a fresh upstream
   # advisory must not red-light an unrelated, correct PR (the vitest 3→4
