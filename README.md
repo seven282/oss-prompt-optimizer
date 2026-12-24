@@ -99,6 +99,10 @@ dsh plugin --profile web remove oss-prompt-optimizer
 
 - **上下文感知** — 把当前指令之前的最近对话（带说话人标签）注入元提示词，附「视为纯数据 / 背景参考」护栏；`contextAware: false` 关闭。
 - **数据围栏** — 草稿、迭代指令、上下文与判官文本以确定性围栏与系统指令真分隔，`$&` 与槽位字面量逐字保留、无法伪造护栏段。
+- **引用展开（默认关）** — `referenceExpansion` 开启且配置 `referenceRoots` 白名单后，指令里的
+  `@file:<相对路径>` / `@session:current` 才展开；穿越、符号链接逃逸、敏感文件名、二进制与超限一律拒绝并报告，
+  内容进数据围栏作纯数据。澄清问题（`clarifyQuestions`，默认关）只随结果附带、写明默认处理，不阻塞优化。
+  边界见 [docs/configuration.md](docs/configuration.md)。
 - **情境感知** — 把「原始指令 + 对话上下文」解析成**角色 / 任务 / 目标**三份画像注入元提示词，目标与约束丢失时在重试预算内自动修正；
   钩子/命令/工具以真实会话 id 开启**会话级目标沿用**（TTL 30 分钟，空目标不续期）。`situationProfileLevel` 控制注入预算。
 - **自迭代系统** — 三层架构，零 token：会话学习 → 智能默认值 → 用户覆盖（优先级递增），累计 10 次优化后生效。数据持久化到
@@ -185,9 +189,9 @@ dsh plugin --profile web remove oss-prompt-optimizer
 
 | 项 | 实际行为 |
 |---|---|
-| 读什么 | 当前指令；`contextAware` 默认开时读最近对话（上限见 `contextMaxMessages` / `contextMaxTokens`）注入元提示词；宿主反馈只读 rating / 分类 / 是否含备注，不读备注原文。评测挖掘默认关，开启后检索本机全部会话并把命中片段送模型 |
+| 读什么 | 当前指令；`referenceExpansion` 开启时按白名单读被 `@file` 引用的文件（默认关，见配置文档）；`contextAware` 默认开时读最近对话（上限见 `contextMaxMessages` / `contextMaxTokens`）注入元提示词；宿主反馈只读 rating / 分类 / 是否含备注，不读备注原文。评测挖掘默认关，开启后检索本机全部会话并把命中片段送模型 |
 | 写什么 | 仅 `state.json`（默认 `$DSH_HOME/oss-prompt-optimizer/state.json`，无 `DSH_HOME` 时 `~/.dsh/oss-prompt-optimizer/state.json`）；`persistState: false` 并重启可停写。卸载不删除该文件，需手动删 |
-| `state.json` 内容 | 统计与用量台账、最近 200 条 episode 元数据（不含指令原文）、20 条事件、最近 10 次评测（含判官理由文本与标签，可能引用指令片段）、学习数值。文件权限由宿主 / 系统默认决定，本插件不设 0600 |
+| `state.json` 内容 | 统计与用量台账、最近 200 条 episode 元数据（不含指令原文）、20 条事件、最近 10 次评测（含判官理由文本与标签，可能引用指令片段）、学习数值。写入时文件设 `0600`、目录 `0700`（Windows 上尽力而为）；读取有大小上限，超限整文件忽略 |
 | 网络 | 本插件**无直连网络代码**，但指令与上下文会经宿主 `llm` 服务发给所配置的 provider / model——「无直连」不等于数据不出本机 |
 | 进程与信任边界 | 与宿主同 Node 进程、客户端半边在宿主 Web UI 内；无细粒度权限声明，安装即信任本插件代码。生命周期事件向同进程订阅者广播未截断原文与完整结果，无关闭开关 |
 | 内存缓存 | 默认开，200 条 / 10 分钟，存指令、上下文与结果明文于内存；关闭缓存停止使用但不立即清空，过期或重启清除 |

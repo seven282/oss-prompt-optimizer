@@ -58,7 +58,8 @@ describe('registerPromptOptimizeTool', () => {
       'instruction', 'temperature', 'maxTokens', 'lastOptimized', 'iterateInstruction', 'localTemplate',
     ])
     expect(schema.required).toContain('instruction')
-    expect(def.timeoutMs).toBe(4321)
+    // Whole-run ceiling, not one call: timeoutMs x (maxCalls + 2).
+    expect(def.timeoutMs).toBe(4321 * 6)
     // The host wraps the predicate: it validates the arguments first, so a
     // schemaless call is (correctly) treated as non-safe.
     const safe = (def as unknown as { isConcurrencySafe: (args: Record<string, unknown>) => boolean }).isConcurrencySafe

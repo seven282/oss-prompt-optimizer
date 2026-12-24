@@ -32,6 +32,12 @@ export declare const PERSIST_MAX_EVENTS = 20;
  * would be a bad trade.
  */
 export declare const PERSIST_MAX_EVAL_RUNS = 10;
+/**
+ * Byte ceiling for the state file on load (batch 4 P2). The writer caps
+ * every array it stores, so a file past this size is foreign or corrupt;
+ * it is ignored whole instead of being read into memory unbounded.
+ */
+export declare const PERSIST_MAX_BYTES: number;
 /** Full persisted state document. */
 export interface PersistData {
     version: typeof PERSIST_VERSION;

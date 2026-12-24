@@ -1,7 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import { OptimizeError, OptimizeErrorCode, OPTIMIZE_ERROR_TEXT } from './errors.js'
-import { contextMessageRole, gatherConversationContext, sessionCacheScope, sessionIdFromAgent, type ContextMessage } from './context.js'
+import { deriveSessionContext, sessionCacheScope, sessionIdFromAgent } from './context.js'
+import { hasCurrentSessionToken } from './references.js'
 import { detectLanguage, matchScene, renderSceneTemplate } from './meta.js'
 import type { TaskSubtype } from './situation.js'
 import { buildLocalTemplate, localTemplateGate } from './local.js'
@@ -27,29 +28,14 @@ function metaLanguageToken(language: 'auto' | 'zh' | 'en'): string {
 function sessionContext(
   agent: { session?: unknown } | undefined,
   service: PromptOptimizerService,
+  instruction = '',
 ): string | undefined {
-  if (agent === undefined || !service.isContextAware()) return undefined
-  try {
-    const session = agent.session as { deriveMessages?: () => unknown } | undefined
-    const derive = session?.deriveMessages
-    if (typeof derive !== 'function') return undefined
-    const messages = (derive.call(session) ?? []) as ContextMessage[]
-    if (messages.length === 0) return undefined
-    const prior = messages.slice(0, -1)
-    if (prior.length === 0) return undefined
-    const bounds = service.contextConfig()
-    return gatherConversationContext(
-      prior.map((message) => ({ content: message.content, role: contextMessageRole(message) })),
-      {
-        maxMessages: bounds.maxMessages,
-        maxTokens: bounds.maxTokens,
-        en: service.getMetaPromptLanguage?.() === 'en',
-      },
-    )
-  } catch {
-    // Context is best-effort; never fail the command over it.
-    return undefined
-  }
+  // An explicit `@session:current` token (with reference expansion
+  // enabled) is itself the opt-in, so it gathers even when the ambient
+  // `contextAware` switch is off.
+  const explicit = service.isReferenceExpansionEnabled?.() === true && hasCurrentSessionToken(instruction)
+  if (agent === undefined || (!service.isContextAware() && !explicit)) return undefined
+  return deriveSessionContext(agent, service.contextConfig(), service.getMetaPromptLanguage?.() === 'en')
 }
 
 
@@ -112,7 +98,7 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
       return { kind: 'error', text: 'prompt-optimize: 请提供要优化的指令' }
     }
     try {
-      const context = sessionContext(invocation.agent as { session?: unknown }, service)
+      const context = sessionContext(invocation.agent as { session?: unknown }, service, text)
       const sessionId = sessionIdFromAgent(invocation.agent)
       const result = await service.optimize(text, {
         signal: invocation.signal,
@@ -172,7 +158,8 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
         }
     if (runId !== undefined) clientProgress.set(runId, { stage: 'analyzing', attempt: 0, startedAt: Date.now() })
     try {
-      const context = sessionContext(invocation.agent as { session?: unknown }, service)
+      const draftText = typeof payload.draft === 'string' ? payload.draft : ''
+      const context = sessionContext(invocation.agent as { session?: unknown }, service, draftText)
       const cacheScope = sessionCacheScope(invocation.agent, 'command')
       const sessionId = sessionIdFromAgent(invocation.agent)
       const shared = {

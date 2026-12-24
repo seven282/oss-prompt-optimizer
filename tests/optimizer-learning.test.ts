@@ -108,7 +108,17 @@ const BASE: Config = {
   feedbackScanLimit: 8,
   learning: 'off',
   learningExploreFloor: 0.1,
-  learningWarmupObservations: 50,
+    learningWarmupObservations: 50,
+  runTimeoutMs: 0,
+  transientRetries: 1,
+  transientRetryDelayMs: 1,
+  referenceExpansion: false,
+  referenceRoots: [],
+  referenceMaxCount: 8,
+  referenceFileMaxBytes: 32768,
+  referenceTotalMaxBytes: 65536,
+  clarifyQuestions: false,
+  clarifyMaxQuestions: 3,
 }
 
 function service(host: ReturnType<typeof makeHost>, over: Partial<Config> = {}): PromptOptimizerService {

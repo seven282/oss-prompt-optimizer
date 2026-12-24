@@ -132,3 +132,18 @@ export {
 } from './judge.js'
 export type { DimensionScore, JudgeContract, JudgeReport, RubricDimension } from './judge.js'
 export { bigramContainment } from './cache.js'
+
+// Batch 4: reference expansion and clarifying questions are pure,
+// auditable layers — exported so a deployment can preview exactly what
+// a token would expand to (or be rejected as) before enabling it.
+export { expandReferences, hasCurrentSessionToken, hasReferenceToken, isSensitiveFileName } from './references.js'
+export type {
+  ExpandedReference,
+  ReferenceExpansion,
+  ReferenceExpansionOptions,
+  ReferenceRejectReason,
+  RejectedReference,
+} from './references.js'
+export { buildClarifyingQuestions, clarifyAnswersBlock } from './clarify.js'
+export { isTransientProviderError } from './llm.js'
+export { deriveSessionContext } from './context.js'

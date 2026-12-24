@@ -76,6 +76,22 @@ export interface Config {
   /** Cooperative per-call timeout budget in milliseconds. */
   timeoutMs: number
   /**
+   * Whole-run timeout ceiling in milliseconds across every model call of
+   * one `optimize`/`iterate` (batch 4). `0` (default) derives it as
+   * `timeoutMs × (maxCalls + 2)`. On expiry the caller gets `TIMEOUT`
+   * even if the host stream ignores the abort signal; the abandoned
+   * stream's late completion writes no stats, events or cache entry.
+   */
+  runTimeoutMs: number
+  /**
+   * Extra attempts when the provider fails transiently (429 / 5xx /
+   * network reset / overload). Auth, bad-request, timeout and user
+   * cancellation are never retried. Each retry is a real model call.
+   */
+  transientRetries: number
+  /** First backoff before a transient retry (ms), doubling afterwards. */
+  transientRetryDelayMs: number
+  /**
    * Output language for the optimized prompt. `'auto'` (default) follows the
    * instruction's language; any other non-empty value pins the language.
    */
@@ -424,6 +440,31 @@ export interface Config {
   learningExploreFloor: number
   /** Observations per bucket before Thompson sampling replaces the hash warmup. */
   learningWarmupObservations: number
+  /**
+   * Reference expansion (batch 4, default off): expand `@file:<relative
+   * path>` / `@session:<id>` tokens in the instruction. Deployment-level
+   * opt-in plus the token itself are both required; expanded content
+   * enters the context block as fenced pure data and is sent to the
+   * configured provider. See docs/configuration.md for the boundaries.
+   */
+  referenceExpansion: boolean
+  /** Allow-listed roots `@file` may read; empty reads nothing (fail-closed). */
+  referenceRoots: string[]
+  /** Most references expanded per instruction. */
+  referenceMaxCount: number
+  /** Byte ceiling per referenced file; oversized files are rejected whole. */
+  referenceFileMaxBytes: number
+  /** Byte ceiling across one expansion (the token boundary). */
+  referenceTotalMaxBytes: number
+  /**
+   * Clarifying questions (batch 4, default off): attach at most
+   * `clarifyMaxQuestions` deterministic questions about missing elements
+   * to the result. Never blocks — unanswered questions fall back to the
+   * defaults named in each question.
+   */
+  clarifyQuestions: boolean
+  /** Most clarifying questions attached to one result. */
+  clarifyMaxQuestions: number
 }
 
 /**
@@ -500,6 +541,9 @@ export const Config: z<Config> = z.object({
   maxInputChars: z.number().step(1).min(1).max(100000).default(4000),
   maxInputTokens: z.number().step(1).min(0).max(200000).default(3000),
   timeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(60000).volatile(),
+  runTimeoutMs: z.number().step(1).min(0).max(MAX_TIMER_DELAY_MS).default(0),
+  transientRetries: z.number().step(1).min(0).max(3).default(1),
+  transientRetryDelayMs: z.number().step(1).min(0).max(60000).default(500),
   outputLanguage: z.string().default('auto'),
   // ---- live fields (see LIVE_CONFIG_KEYS) -------------------------------
   outputStyle: z.union(['sections', 'plain', 'role-task-goal']).default('plain').volatile(),
@@ -584,4 +628,11 @@ export const Config: z<Config> = z.object({
   learning: z.union(['off', 'shadow', 'active']).default('off'),
   learningExploreFloor: z.number().min(0).max(1).default(0.1),
   learningWarmupObservations: z.number().step(1).min(1).max(1000).default(50),
+  referenceExpansion: z.boolean().default(false),
+  referenceRoots: z.array(z.string()).default([]),
+  referenceMaxCount: z.number().step(1).min(1).max(32).default(8),
+  referenceFileMaxBytes: z.number().step(1).min(1).max(1048576).default(32768),
+  referenceTotalMaxBytes: z.number().step(1).min(1).max(4194304).default(65536),
+  clarifyQuestions: z.boolean().default(false),
+  clarifyMaxQuestions: z.number().step(1).min(1).max(5).default(3),
 }) as unknown as z<Config>

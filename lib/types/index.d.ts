@@ -77,3 +77,8 @@ export type { CaseResult, ContaminationViolation, DeterministicResult, EvalCalls
 export { DEFAULT_RUBRIC, aggregateJudge, applicableDimensions, buildJudgeSystem, buildJudgeUser, parseJudgeReport, resolveRubric, } from './judge.js';
 export type { DimensionScore, JudgeContract, JudgeReport, RubricDimension } from './judge.js';
 export { bigramContainment } from './cache.js';
+export { expandReferences, hasCurrentSessionToken, hasReferenceToken, isSensitiveFileName } from './references.js';
+export type { ExpandedReference, ReferenceExpansion, ReferenceExpansionOptions, ReferenceRejectReason, RejectedReference, } from './references.js';
+export { buildClarifyingQuestions, clarifyAnswersBlock } from './clarify.js';
+export { isTransientProviderError } from './llm.js';
+export { deriveSessionContext } from './context.js';

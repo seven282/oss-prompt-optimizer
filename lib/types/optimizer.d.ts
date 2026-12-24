@@ -71,23 +71,20 @@ export declare class PromptOptimizerService extends Service {
      * on user feedback.
      */
     private readonly learningState;
-    /** The learning decision for the current run, attached to events/episodes. */
-    private currentLearning;
     /** Layer 3: User overrides (runtime, set via commands). */
     private userOverrides;
     /** Lightweight run statistics (观测, roadmap 要优化的功能 #2). */
     private readonly stats;
-    /** Model-call count of the current run (reset by runPipeline). */
-    private runCallCount;
-    /** Provider-reported usage of the current run (reset with `runCallCount`). */
-    private runUsage;
     /**
-     * The route the current run actually called (1.13.0), captured at the single
-     * place a model call is made (`generateOnce`). Undefined for a run that never
-     * reaches the model — which is precisely what keeps a local zero-token render
-     * and a cache hit from naming a model they never used.
+     * Per-run attribution (batch 4 P2): the AsyncLocalStorage store of the
+     * run currently executing on this async chain. The fallback covers
+     * calls made outside any run wrapper (none in the public surface) so
+     * attribution reads never throw.
      */
-    private runRoute;
+    private readonly runContext;
+    private readonly fallbackRunState;
+    /** The current run's attribution state (see `RunState`). */
+    private get runState();
     /** P1（1.8.1）state persistence adapter (noop when persistState off). */
     private readonly persistence;
     /** The resolved judge rubric (1.11.0); construction fails loudly on an unknown override id. */
@@ -108,12 +105,6 @@ export declare class PromptOptimizerService extends Service {
      * restart would be a report about a run nobody can inspect.
      */
     private lastSelection;
-    /**
-     * Active evaluation meter (P-B): while `runEval` runs, model calls and
-     * provider usage accumulate HERE instead of the cumulative stats ledger,
-     * split by who spent them. `kind` is set by the caller about to spend.
-     */
-    private evalMeter;
     /** Debounce timer for state persistence. */
     private persistTimer;
     /** Pending state captured at debounce time. */
@@ -169,6 +160,44 @@ export declare class PromptOptimizerService extends Service {
      * flag look like it worked; `runEval` enforces the same gate itself.
      */
     isEvalMineEnabled(): boolean;
+    /**
+     * Whether `@file:`/`@session:` reference expansion is enabled by
+     * configuration. The command/hook/tool layers read this to gather the
+     * current-session context for an explicit `@session:current` token
+     * even when `contextAware` is off — the token is the opt-in.
+     */
+    isReferenceExpansionEnabled(): boolean;
+    /** Effective whole-run timeout: explicit config, else derived (batch 4). */
+    private effectiveRunTimeoutMs;
+    /**
+     * Run one top-level optimization under its per-run attribution state
+     * and the whole-run timeout ceiling (batch 4 P2).
+     *
+     * The ceiling is a race, not only a signal: a host stream that ignores
+     * abort cannot hold the caller past it. On expiry the run is marked
+     * abandoned, so when the late stream settles it writes no stats,
+     * events, episodes or cache entry — attribution stays with the runs
+     * the caller actually saw complete. Nested calls (eval cases, the
+     * fuzzy warm start) reuse the enclosing run's state and get the same
+     * deadline signal without a second abandonment mark.
+     */
+    private withRunDeadline;
+    /**
+     * Prepare one instruction for the pipeline (batch 4): expand reference
+     * tokens when opted in, and fold clarification answers into the
+     * context. Returns the (possibly labelled) instruction, the options
+     * carrying the merged context, and the expansion report to attach to
+     * the result. Expanded content joins the context block, so it is
+     * fenced as pure data exactly like conversation context.
+     */
+    private prepareInstruction;
+    /**
+     * Attach clarifying questions and the reference report to a finished
+     * result (batch 4). Questions are deterministic and non-blocking: the
+     * result already embodies the defaults each question names. Answers
+     * supplied with this call suppress new questions.
+     */
+    private attachBatch4;
     /** The configured context-gathering bounds (messages / tokens). */
     contextConfig(): {
         maxMessages: number;
@@ -328,27 +357,11 @@ export declare class PromptOptimizerService extends Service {
      * call. The whole run's provider-reported usage is folded into the record
      * from the usage ledger, so "what did measuring cost" has an answer.
      */
-    runEval(options?: {
-        all?: boolean;
-        label?: string;
-        mine?: boolean;
-        maxCases?: number;
-        signal?: AbortSignal;
-        /**
-         * Explicit local-template mode for this run. Absent → `off`: an eval
-         * measures the meta-prompt, and a local render would measure the
-         * template instead. An explicit value is recorded in the fingerprint.
-         */
-        localTemplate?: 'on' | 'off' | 'hybrid';
-        /**
-         * Explicit candidate count for this run. Absent → 1 (see above); an
-         * explicit value is recorded in the fingerprint.
-         */
-        selectCandidates?: number;
-    }): Promise<{
+    runEval(options?: Parameters<PromptOptimizerService['runEvalInner']>[0]): Promise<{
         run: EvalRun;
         comparison: EvalComparison;
     }>;
+    private runEvalInner;
     /** Optimize + score one case. Never throws: a failure becomes a scored 0 with a reason. */
     private evalOneCase;
     /**
@@ -497,6 +510,8 @@ export declare class PromptOptimizerService extends Service {
      * the original instruction is returned with an explanation.
      */
     optimize(rawInput: string, options?: OptimizeOptions): Promise<OptimizeResult>;
+    /** The optimization pipeline proper; see {@link optimize} for the wrapper. */
+    private optimizeInner;
     /**
      * The feedback temperature bias for one session, read on demand and cached
      * for `FEEDBACK_TTL_MS`. A caller without a session id (the client button
@@ -539,6 +554,8 @@ export declare class PromptOptimizerService extends Service {
      * previous result is returned unchanged with an explanation instead.
      */
     iterate(lastOptimized: string, instruction: string, options?: OptimizeOptions): Promise<OptimizeResult>;
+    /** The iteration pipeline proper; see {@link iterate} for the wrapper. */
+    private iterateInner;
     /**
      * Shared generation pipeline: resolve the route, then retry the model call
      * until the output passes validation or the retry budget is exhausted. A
@@ -573,7 +590,18 @@ export declare class PromptOptimizerService extends Service {
      * `stats.refined` is incremented; the caller emits the completion event.
      */
     private refineLocal;
+    /**
+     * One model call with bounded transient-error retry (batch 4 P2).
+     * Only provider-transient failures (429/5xx/network/overload) retry,
+     * after an abortable doubling backoff; auth, bad-request, timeout,
+     * max-tokens and user cancellation surface immediately. Every attempt
+     * is a real call: it increments the run's call count and usage, and
+     * the whole-run deadline bounds the total.
+     */
     private generateOnce;
+    /** Backoff sleep that a cancellation signal interrupts immediately. */
+    private sleepAbortable;
+    private generateOnceAttempt;
     /** Resolve the model route: explicit config pair, else the harness default. */
     private resolveRoute;
 }

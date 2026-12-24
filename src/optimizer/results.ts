@@ -13,6 +13,7 @@ import type { OptimizeErrorCode as OptimizeErrorCodeType } from '../errors.js'
 import type { MetaLanguage } from '../meta.js'
 import type { EvalRun } from '../eval.js'
 import type { SelectionSummary } from '../select.js'
+import type { ExpandedReference, RejectedReference } from '../references.js'
 import { Config, type Config as ConfigType } from '../config.js'
 import { DEFAULT_TEMPLATES, validateTemplateSet, type TemplateSet } from '../templates.js'
 
@@ -50,6 +51,15 @@ export function cloneOptimizeResult(result: OptimizeResult): OptimizeResult {
   return {
     ...result,
     ...(result.sections !== undefined ? { sections: result.sections.map((s) => ({ ...s })) } : {}),
+    ...(result.clarifyingQuestions !== undefined ? { clarifyingQuestions: [...result.clarifyingQuestions] } : {}),
+    ...(result.references !== undefined
+      ? {
+          references: {
+            expanded: result.references.expanded.map((entry) => ({ ...entry })),
+            rejected: result.references.rejected.map((entry) => ({ ...entry })),
+          },
+        }
+      : {}),
   }
 }
 
@@ -190,6 +200,29 @@ export interface OptimizeOptions {
    * attempt count. Fire-and-forget: a throwing observer is swallowed.
    */
   onProgress?: (stage: OptimizeStage, attempt: number) => void
+  /**
+   * Per-call reference-expansion override (batch 4). Absent → the
+   * configured `referenceExpansion`. `true` here is the caller's explicit
+   * opt-in, but file reads still require the `referenceRoots` allow-list:
+   * a caller cannot widen the deployment's file boundary per call.
+   */
+  expandReferences?: boolean
+  /**
+   * Session texts the caller explicitly supplies for `@session:<id>`
+   * expansion, keyed by id. The plugin never looks sessions up itself;
+   * `@session:current` resolves from `context` instead.
+   */
+  referenceSessions?: Readonly<Record<string, string>>
+  /**
+   * Per-call clarifying-questions override (batch 4). Absent → the
+   * configured `clarifyQuestions`. Questions never block the run.
+   */
+  clarify?: boolean
+  /**
+   * Answers to a previous result's clarifying questions. They enter the
+   * context block as pure data and suppress new questions for this call.
+   */
+  clarifyAnswers?: readonly string[]
 }
 
 /** Real pipeline stages reported through `OptimizeOptions.onProgress`. */
@@ -226,4 +259,16 @@ export interface OptimizeResult {
    * would quote the prompt.
    */
   selection?: SelectionSummary
+  /**
+   * Clarifying questions about missing elements (batch 4), present only
+   * when clarification is enabled and the instruction left gaps. Each
+   * names the default already applied, so ignoring them is a valid path.
+   */
+  clarifyingQuestions?: string[]
+  /**
+   * Reference-expansion report (batch 4): what expanded and what was
+   * rejected with its reason. Metadata only — never the expanded
+   * content. Present only when expansion ran on a token-bearing input.
+   */
+  references?: { expanded: ExpandedReference[]; rejected: RejectedReference[] }
 }

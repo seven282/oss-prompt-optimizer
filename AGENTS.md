@@ -83,6 +83,7 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 | `src/situation.ts` | 情境画像（角色/任务/目标）、子类检测、目标对齐与漂移；会话级目标沿用为**内存 registry**（TTL 30 分钟） | 重启即清空是**有意设计**——勿引入文件/Redis 持久化 |
 | `src/local.ts` | 本地模板路径：`localTemplateGate` 门控 + `buildLocalTemplate` 纯函数渲染（零 token，按 `outputStyle` 渲染四要素） | 供 `optimizer.ts` 与 `/template <场景> <指令>` 预填共用 |
 | `src/context.ts` / `cache.ts` / `errors.ts` / `fence.ts` | 上下文采集（说话人标签、丢最旧保最新）/ LRU+TTL 缓存 / 稳定错误码 / 确定性数据围栏 | — |
+| `src/references.ts` / `src/clarify.ts` | 引用展开（默认关、白名单根、拒绝有报告，内容进上下文围栏作纯数据）/ 确定性澄清问题（默认关、不阻塞、零模型调用） | 展开内容不拼指令、不落盘；`@session` 不按 id 检索其他会话 |
 | `src/events.ts` | 生命周期事件名 + 载荷里的模型身份：`GenAiSignal`（OTel 规范属性名）与 `ModelRoute`（可移植路由，`reasoningEffort` 走字符串） | **不让宿主类型渗进发布的 `.d.ts`** |
 | `src/judge.ts` | 加权 rubric 判官：`DEFAULT_RUBRIC`、`buildJudgeSystem`/`buildJudgeUser`、`parseJudgeReport`（先理由后分数、整数分、不完整即不采信）、`aggregateJudge` | `resolveRubric` 遇未知维度 id **加载即抛错** |
 | `src/eval.ts` | 评测 harness：`GOLDEN_SET`（26 例 / 8 core / 13 注入探针，held-out）、`checkDeterministic`、`buildRun`/`compareToBaseline`/`formatEvalRun`、`mineSessionInstructions` | **只存长度与分数，指令原文永不入库** |
