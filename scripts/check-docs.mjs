@@ -43,6 +43,8 @@ const DOCS = [
   'docs/eval-ab.en.md',
   'docs/plugin-id-migration.md',
   'docs/plugin-id-migration.en.md',
+  'docs/desktop-p9-checklist.md',
+  'docs/desktop-p9-checklist.en.md',
 ]
 
 /**
@@ -56,6 +58,7 @@ const PAIRS = [
   ['docs/compatibility.md', 'docs/compatibility.en.md'],
   ['docs/eval-ab.md', 'docs/eval-ab.en.md'],
   ['docs/plugin-id-migration.md', 'docs/plugin-id-migration.en.md'],
+  ['docs/desktop-p9-checklist.md', 'docs/desktop-p9-checklist.en.md'],
 ]
 
 /**
@@ -79,6 +82,8 @@ const WIDTH = {
   'docs/configuration.en.md': 100,
   'docs/compatibility.md': 120,
   'docs/compatibility.en.md': 100,
+  'docs/desktop-p9-checklist.md': 120,
+  'docs/desktop-p9-checklist.en.md': 100,
 }
 
 /** Retired names and phrasings that must not come back. */

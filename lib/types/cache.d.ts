@@ -9,6 +9,23 @@
  */
 /** FNV-1a 32-bit hash → 8-hex string. Deterministic, dependency-free (non-security). */
 export declare function fnv1a(text: string): string;
+/**
+ * Cache-key format version (P-E). Bump whenever the keyed factor set or the
+ * encoding changes: every entry stored under an older version becomes
+ * unreachable, so a template/config/validation change can never serve a
+ * result produced under the previous regime. The cache is in-memory only,
+ * so the bump costs one cold start, never a migration.
+ */
+export declare const CACHE_KEY_VERSION = "pe1";
+/**
+ * Strong fingerprint of an ordered factor list → 32 hex chars (128 bits,
+ * two independent FNV-1a-64 lanes). Parts are length-prefixed before
+ * joining, so no part content (embedded separators included) can shift a
+ * field boundary and forge another request's key — the failure the old
+ * 32-bit `join('\0')` key allowed both by boundary ambiguity and by
+ * birthday collision at cache scale.
+ */
+export declare function cacheFingerprint(parts: readonly (string | number | boolean | undefined)[]): string;
 export declare function bigramJaccard(a: string, b: string): number;
 /**
  * Containment of `source` inside `target`: the share of the source's token

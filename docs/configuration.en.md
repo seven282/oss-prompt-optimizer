@@ -70,7 +70,7 @@ the hot path is byte-identical to before.
 | `cacheEnabled` | boolean | `true` | In-memory cache of validated results (a repeat request costs zero model calls; LRU + TTL, cleared on reload) |
 | `cacheMaxEntries` | int 0–10000 | `200` | Entry ceiling (LRU eviction); `0` disables storage |
 | `cacheTtlMs` | int ≥0 | `600000` | Entry lifetime (ms); `0` never expires |
-| `cacheFuzzyMatch` | boolean | `true` | Near-miss warm start: on an exact miss, a similar cached instruction becomes the starting point for iteration instead of optimizing from scratch. **Isolation**: a candidate must share this request's cache scope (session), context and provider/model — never reused across sessions, contexts or routes |
+| `cacheFuzzyMatch` | boolean | `true` | Near-miss warm start: on an exact miss, a similar cached instruction becomes the starting point for iteration instead of optimizing from scratch. **Isolation**: a candidate must share this request's cache scope (session), context, provider/model and output language, and match the fingerprint of the template set plus every output-affecting config/option factor (temperature, validation thresholds, selection policy, …) — never reused across sessions, contexts, routes or config regimes; iterate entries never seed optimize. Cache keys are 128-bit structured fingerprints (route + exact system prompt + instruction + context + scope + output language + config fingerprint) whose field boundaries cannot be forged |
 | `cacheFuzzyThreshold` | number 0–1 | `0.6` | bigram-Jaccard similarity threshold for a near miss |
 
 ## Context awareness

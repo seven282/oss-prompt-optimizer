@@ -439,7 +439,7 @@ import { bigramContainment } from './cache.js'
 import { buildContextBlock } from './context.js'
 import { fenceData } from './fence.js'
 import { scanVariables, variableBlock } from './variables.js'
-import { toRoleTaskGoal } from './validate.js'
+import { estimateTokens, toRoleTaskGoal } from './validate.js'
 import { buildSituationProfile, detectMeasurable, detectTaskSubtype, extractMainVerbObject, renderSituationBlock, subtypeKeywords, subtypeLabel, type GoalDrift, type SituationProfile, type SituationProfileLevel, type TaskSubtype } from './situation.js'
 
 /**
@@ -837,6 +837,9 @@ function resolveBuiltinExamples(
 export { DEFAULT_TEMPLATES, META_ITERATE, META_ITERATE_EN, META_PROMPT, META_PROMPT_EN, validateTemplateSet } from './templates.js'
 export type { TemplateSet } from './templates.js'
 
+/** Token budget for the injected example block (P-E); trailing examples drop past it. */
+export const EXAMPLE_BLOCK_MAX_TOKENS = 1200
+
 /** The rendered tuning blocks shared by both prompt builders. */
 interface MetaBlocks {
   shapeRule: string
@@ -893,9 +896,29 @@ function metaBlocks(
   // the task type and role-document language — unless `builtinExamples` is
   // explicitly false (1.4.6: short-instruction scenarios may want no example).
   // A1 过配门控只作用于内置回退：显式 examples 是用户的明确选择，不过滤。
-  const effectiveExamples = examples !== undefined && examples.length > 0
+  const pickedExamples = examples !== undefined && examples.length > 0
     ? examples
     : (builtinExamples === false ? [] : resolveBuiltinExamples(en, taskType, subtype, rawInput))
+  // P-E dedup + budget: normalized-duplicate examples (same input+output up
+  // to whitespace) teach nothing twice, and an unbounded explicit list can
+  // dwarf the instruction it demonstrates for. Keep the first of each
+  // duplicate and drop trailing examples past the block budget (at least
+  // one always survives, so an explicit choice is never silently emptied).
+  const seenExamples = new Set<string>()
+  const dedupedExamples = pickedExamples.filter((e) => {
+    const key = `${e.input.replace(/\s+/g, ' ').trim()}\u0000${e.output.replace(/\s+/g, ' ').trim()}`
+    if (seenExamples.has(key)) return false
+    seenExamples.add(key)
+    return true
+  })
+  const effectiveExamples: PromptExample[] = []
+  let exampleTokens = 0
+  for (const e of dedupedExamples) {
+    const cost = estimateTokens(e.input) + estimateTokens(e.output)
+    if (effectiveExamples.length > 0 && exampleTokens + cost > EXAMPLE_BLOCK_MAX_TOKENS) break
+    effectiveExamples.push(e)
+    exampleTokens += cost
+  }
   // role-task-goal（1.6.5 折叠注入）：内置示例为四段形态——RTG 模式下把示例
   // output 折叠为三要素标签再注入，作为三要素输出的 few-shot 引导
   // （plain 无标题形态仍禁用示例）。
@@ -930,7 +953,7 @@ function metaBlocks(
       ? (en
           ? `- IMPORTANT: The scene reference below is INSPIRATION ONLY — expand it into a detailed, specific prompt. Do NOT echo or copy it verbatim.\n- Scene reference: 【${subtypeLabel(subtype, true)}】 · ${ROLE_LIBRARY[taskType].en} · ${SUB_TOPIC_TEMPLATES[subtype].en}\n`
           : `- 重要：以下场景参考仅为灵感来源——请将其展开为具体、详细的提示词，严禁逐字照搬。\n- 场景参考：【${subtypeLabel(subtype, false)}】类 · ${ROLE_LIBRARY[taskType].zh} · ${SUB_TOPIC_TEMPLATES[subtype].zh}\n`)
-      : taskType !== undefined && taskType !== 'other'
+      : sceneRefEnabled !== false && !compact && taskType !== undefined && taskType !== 'other'
         ? `${en ? ROLE_LIBRARY[taskType].en : ROLE_LIBRARY[taskType].zh}\n`
         : ''
   const lengthBlock = maxOutputTokens !== undefined && maxOutputTokens > 0

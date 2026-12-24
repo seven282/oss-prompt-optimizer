@@ -135,14 +135,19 @@ export function gatherConversationContext(
     .filter((line) => line.text.length > 0)
     .map((line) => `[${line.role}] ${line.text}`)
   if (lines.length === 0) return ''
-  // Drop exact duplicates keeping the last occurrence (order of the kept
-  // copies preserved): a repeated line's latest position is its context.
+  // Drop duplicates keeping the last occurrence (order of the kept copies
+  // preserved): a repeated line's latest position is its context. P-E:
+  // comparison is normalized (whitespace/punctuation-insensitive) so the
+  // same line re-sent with different spacing or trailing punctuation is
+  // not billed twice; the speaker label stays in the key, because the
+  // same words from another speaker are different context.
   const seen = new Set<string>()
   const unique: string[] = []
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!
-    if (seen.has(line)) continue
-    seen.add(line)
+    const key = line.replace(/[\s\p{P}\p{S}]+/gu, '').toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
     unique.unshift(line)
   }
   if (maxTokens <= 0) return unique.join('\n')

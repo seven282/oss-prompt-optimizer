@@ -127,6 +127,8 @@ export declare const SCENE_REFERENCE_TEXTS: readonly string[];
 export declare const EVAL_CONTAMINATION_SOURCES: readonly string[];
 export { DEFAULT_TEMPLATES, META_ITERATE, META_ITERATE_EN, META_PROMPT, META_PROMPT_EN, validateTemplateSet } from './templates.js';
 export type { TemplateSet } from './templates.js';
+/** Token budget for the injected example block (P-E); trailing examples drop past it. */
+export declare const EXAMPLE_BLOCK_MAX_TOKENS = 1200;
 export declare function isCompactInstruction(input: string): boolean;
 /**
  * Fill the raw instruction and optional tuning blocks into the meta-prompt.

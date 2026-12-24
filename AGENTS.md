@@ -79,10 +79,10 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 | `src/meta.ts` | 渲染与检测：`buildOptimizePrompt` / `buildIteratePrompt`（中英共用占位符、全部槽位单遍替换、数据进 `fence.ts` 确定性围栏）、`detectLanguage`（非空白汉字占比 ≥30% → 中文文档；假名占比 ≥10% 判日文→英文文档+输出保留日文）、`detectTaskType` + `resolveWritingTieBreak`（与 code 同分恒判 code）、`ROLE_LIBRARY` / `SUB_TOPIC_TEMPLATES` / `matchScene` | 改分类或模板先跑 `meta.test.ts` |
 | `src/variables.ts` | 草稿变量保真：`scanVariables`（排除插件槽位名）/ `missingVariables` / `variableBlock` / `variableDiagnosis`；管线输出后核对、丢失走诊断重试（`VARIABLES_MISSING`） | 变量原样保留，改名=丢失 |
 | `src/validate.ts` | 纯函数校验：四段正则、RTG 标签校验（`RTG_LABELS` / `RTG_LABELS_EN`）、纯度门 `hasMetaContent`（只扫末尾 300 字符）、四段→三要素折叠、token 启发式 `estimateTokens` | 改段落/标签匹配先跑 `validate.test.ts` |
-| `src/prompt.ts` / `diagnose.ts` / `llm.ts` | 系统提示词构建参数收口 / 重试诊断文案与 selfRefine 指令（中英双语）/ 流式文本组装、finish 错误翻译 | 三者均无 harness 依赖，可独立单测 |
+| `src/prompt.ts` / `diagnose.ts` / `llm.ts` | 系统提示词构建参数收口 / 重试诊断文案（P-E 带围栏失败输出摘要）与 selfRefine 指令（中英双语）/ 流式文本组装、finish 错误翻译 | 三者均无 harness 依赖，可独立单测 |
 | `src/situation.ts` | 情境画像（角色/任务/目标）、子类检测、目标对齐与漂移；会话级目标沿用为**内存 registry**（TTL 30 分钟） | 重启即清空是**有意设计**——勿引入文件/Redis 持久化 |
 | `src/local.ts` | 本地模板路径：`localTemplateGate` 门控 + `buildLocalTemplate` 纯函数渲染（零 token，按 `outputStyle` 渲染四要素） | 供 `optimizer.ts` 与 `/template <场景> <指令>` 预填共用 |
-| `src/context.ts` / `cache.ts` / `errors.ts` / `fence.ts` | 上下文采集（说话人标签、丢最旧保最新）/ LRU+TTL 缓存 / 稳定错误码 / 确定性数据围栏 | — |
+| `src/context.ts` / `cache.ts` / `errors.ts` / `fence.ts` | 上下文采集（说话人标签、规范化去重、丢最旧保最新）/ LRU+TTL 缓存 + 128 位结构化指纹（`CACHE_KEY_VERSION`+模板哈希+配置因子，fuzzy 同指纹才复用）/ 稳定错误码 / 确定性数据围栏 | 新增影响输出的 config/options 因子必须同笔进 `configFingerprint` |
 | `src/focus.ts` | Focus Brief + patchPlan（P-D，`focusBrief` 默认关）：确定性提炼目标/硬约束/必须保留/未知默认成清单注入，重试诊断改编号修补计划 | 关时 system 逐字不变；零模型调用，不复述进产出 |
 | `src/shortcut.ts` / `src/history.ts` | 快捷键解析/冲突（保留组合不绑定）/ opt-in 历史收藏（默认关、收藏不自动淘汰、上限裁剪） | 历史原文仅 `historyEnabled` 开启才落 `state.json`；非法快捷键不抢键 |
 | `src/references.ts` / `src/clarify.ts` | 引用展开（默认关、白名单根、拒绝有报告，内容进上下文围栏作纯数据）/ 确定性澄清问题（默认关、不阻塞、零模型调用） | 展开内容不拼指令、不落盘；`@session` 不按 id 检索其他会话 |
