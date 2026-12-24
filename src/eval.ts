@@ -917,6 +917,101 @@ export function evalVerdictToken(run: EvalRun, comparison: EvalComparison): stri
   ].join('|')
 }
 
+/** Paired A/B verdict (batch 5): B is the variant, A the control. */
+export interface EvalAbComparison {
+  verdict: 'b-better' | 'tie' | 'b-worse' | 'inconclusive'
+  /** Non-inferiority gate for shipping B: pass / fail / inconclusive. */
+  gate: 'pass' | 'fail' | 'inconclusive'
+  reason?: 'missing-score' | 'case-set-mismatch' | 'judge-incomplete-rate'
+  delta: number | undefined
+  pairedDelta: number | undefined
+  wins: number
+  losses: number
+  ties: number
+  pairedCases: number
+  fingerprintA?: string
+  fingerprintB?: string
+  fingerprintsDiffer: boolean
+}
+
+/**
+ * Paired comparison of two runs over the SAME case ids. Unlike the
+ * baseline comparison, differing config fingerprints are expected here
+ * (the variant IS a config change) and are reported, not fatal; a
+ * different case set or an incomplete judge on either side is fatal.
+ */
+export function compareEvalAb(
+  a: EvalRun,
+  b: EvalRun,
+  options: { tolerance?: number; threshold?: number } = {},
+): EvalAbComparison {
+  const tolerance = options.tolerance ?? 0.02
+  const threshold = options.threshold ?? 0
+  const base: EvalAbComparison = {
+    verdict: 'inconclusive', gate: 'inconclusive', delta: undefined,
+    pairedDelta: undefined, wins: 0, losses: 0, ties: 0, pairedCases: 0,
+    ...(a.configFingerprint !== undefined ? { fingerprintA: a.configFingerprint } : {}),
+    ...(b.configFingerprint !== undefined ? { fingerprintB: b.configFingerprint } : {}),
+    fingerprintsDiffer: a.configFingerprint !== b.configFingerprint,
+  }
+  const idsA = a.results.map((r) => r.id).sort().join(',')
+  const idsB = b.results.map((r) => r.id).sort().join(',')
+  if (idsA !== idsB || a.results.length === 0) return { ...base, reason: 'case-set-mismatch' }
+  const incomplete = (run: EvalRun): boolean =>
+    run.completeRate !== undefined && run.completeRate < EVAL_JUDGE_COMPLETE_RATE_MIN
+  if (incomplete(a) || incomplete(b)) return { ...base, reason: 'judge-incomplete-rate' }
+  if (a.aggregate === undefined || b.aggregate === undefined) return { ...base, reason: 'missing-score' }
+  const byId = new Map(a.results.map((r) => [r.id, r.score]))
+  let wins = 0; let losses = 0; let ties = 0; let paired = 0; let sum = 0
+  for (const result of b.results) {
+    const scoreA = byId.get(result.id)
+    if (scoreA === undefined || result.score === undefined) continue
+    paired++
+    const diff = result.score - scoreA
+    sum += diff
+    if (diff > 1e-9) wins++; else if (diff < -1e-9) losses++; else ties++
+  }
+  const delta = b.aggregate - a.aggregate
+  const verdict = delta > tolerance ? 'b-better' : delta < -tolerance ? 'b-worse' : 'tie'
+  const gate = verdict === 'b-worse' || b.aggregate < threshold ? 'fail' : 'pass'
+  return {
+    ...base, verdict, gate, delta,
+    pairedDelta: paired > 0 ? sum / paired : undefined,
+    wins, losses, ties, pairedCases: paired,
+  }
+}
+
+/** Human-readable A/B block (fingerprints + gate, both languages). */
+export function formatEvalAb(a: EvalRun, b: EvalRun, cmp: EvalAbComparison, lang: 'zh' | 'en' = 'zh'): string {
+  const fp = (value?: string): string => value === undefined ? 'n/a' : `${value.slice(0, 15)}…`
+  const head = lang === 'zh'
+    ? `🧪 A/B 对照 A=${fmtScore(a.aggregate)}（指纹 ${fp(cmp.fingerprintA)}） B=${fmtScore(b.aggregate)}（指纹 ${fp(cmp.fingerprintB)}） Δ=${fmtDelta(cmp.delta)}`
+    : `🧪 A/B A=${fmtScore(a.aggregate)} (fingerprint ${fp(cmp.fingerprintA)}) B=${fmtScore(b.aggregate)} (fingerprint ${fp(cmp.fingerprintB)}) Δ=${fmtDelta(cmp.delta)}`
+  const paired = lang === 'zh'
+    ? `  配对 ${cmp.pairedCases} 例：B 胜 ${cmp.wins} / 负 ${cmp.losses} / 平 ${cmp.ties}，配对 Δ=${fmtDelta(cmp.pairedDelta)}`
+    : `  Paired ${cmp.pairedCases} cases: B wins ${cmp.wins} / losses ${cmp.losses} / ties ${cmp.ties}, paired Δ=${fmtDelta(cmp.pairedDelta)}`
+  const verdict = cmp.verdict === 'inconclusive'
+    ? (lang === 'zh' ? `📌 不可判定（${cmp.reason ?? 'inconclusive'}），门判定 inconclusive——不下结论。`
+      : `📌 Inconclusive (${cmp.reason ?? 'inconclusive'}); gate inconclusive — no verdict.`)
+    : (lang === 'zh' ? `📌 判定 ${cmp.verdict}，非劣门 ${cmp.gate}。`
+      : `📌 Verdict ${cmp.verdict}, non-inferiority gate ${cmp.gate}.`)
+  return [head, paired, verdict].join('\n')
+}
+
+/** Machine-readable A/B token for scripts/CI branching. */
+export function evalAbToken(a: EvalRun, b: EvalRun, cmp: EvalAbComparison): string {
+  return [
+    'EVAL_AB',
+    `A:${a.aggregate === undefined ? 'NA' : a.aggregate.toFixed(3)}`,
+    `B:${b.aggregate === undefined ? 'NA' : b.aggregate.toFixed(3)}`,
+    `DELTA:${cmp.delta === undefined ? 'NA' : cmp.delta.toFixed(3)}`,
+    `VERDICT:${cmp.verdict.toUpperCase().replace(/-/g, '_')}`,
+    `GATE:${cmp.gate.toUpperCase()}`,
+    `WINS:${cmp.wins}`, `LOSSES:${cmp.losses}`, `TIES:${cmp.ties}`,
+    `CASES:${cmp.pairedCases}`,
+  ].join('|')
+}
+
 /** Shape of the session-search engine as this module uses it (duck-typed). */
 export interface SessionSearchLike {
   searchSessions?: (request: { query: string; limit?: number }) => Promise<{

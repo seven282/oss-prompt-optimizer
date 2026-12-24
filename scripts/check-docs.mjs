@@ -39,6 +39,10 @@ const DOCS = [
   'docs/compatibility.md',
   'docs/compatibility.en.md',
   'docs/subcategory-examples.md',
+  'docs/eval-ab.md',
+  'docs/eval-ab.en.md',
+  'docs/plugin-id-migration.md',
+  'docs/plugin-id-migration.en.md',
 ]
 
 /**
@@ -50,6 +54,8 @@ const PAIRS = [
   ['README.md', 'README.en.md'],
   ['docs/configuration.md', 'docs/configuration.en.md'],
   ['docs/compatibility.md', 'docs/compatibility.en.md'],
+  ['docs/eval-ab.md', 'docs/eval-ab.en.md'],
+  ['docs/plugin-id-migration.md', 'docs/plugin-id-migration.en.md'],
 ]
 
 /**

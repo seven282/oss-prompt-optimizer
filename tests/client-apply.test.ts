@@ -981,7 +981,7 @@ const CORE_FIELDS = [
   'outputStyle', 'situationProfileLevel', 'contextAware', 'cacheEnabled',
   'optimizationProfile', 'localTemplate', 'autoOptimize', 'autoAdapt',
   'provider', 'model', 'timeoutMs', 'contextMaxMessages', 'contextMaxTokens',
-  'previewBeforeWrite',
+  'previewBeforeWrite', 'shortcutOptimize', 'historyEnabled',
 ] as const
 
 /** A node from the shim's `createElement` output. */
@@ -1415,5 +1415,82 @@ describe('client half batch-3 preview / error / progress', () => {
     tree = shim.render(section, { t: keys })
     expect(textOf(tree)).toContain('group.advanced')
     expect(textOf(tree)).toContain('model.source.half')
+  })
+})
+
+describe('client half batch-5 shortcut / history', () => {
+  const reply = (text: string, kind = 'success') => ({ ok: true, value: { result: { kind, text } } })
+
+  it('binds the configured shortcut, ignores reserved/invalid and non-matches', async () => {
+    const listeners: Record<string, ((event: Record<string, unknown>) => void)[]> = {}
+    const globals = globalThis as { document?: unknown }
+    const previous = globals.document
+    globals.document = {
+      getElementById: () => ({ id: 'po-optimize-btn-styles' }),
+      createElement: () => ({}),
+      head: { appendChild: () => {} },
+      addEventListener: (name: string, fn: (event: Record<string, unknown>) => void) => {
+        ;(listeners[name] ??= []).push(fn)
+      },
+      removeEventListener: () => {},
+    }
+    try {
+      const shim = createReactShim()
+      const commands: string[] = []
+      const forms = createFaithfulConfigForms({ value: { shortcutOptimize: 'ctrl+alt+k', historyEnabled: false } })
+      const run = await applyOnMinimalHost({
+        react: shim.react,
+        configForms: forms.service,
+        execute: (...args: unknown[]) => {
+          commands.push(String(args[1]))
+          return Promise.resolve(reply('OPTIMIZE_RESULT:PREVIEW=1\noptimized'))
+        },
+      })
+      const button = componentOf(run, 'conversation.input.left')
+      shim.render(button, composerProps({ input: { draft: 'hello draft' } }))
+      expect(listeners.keydown?.length).toBeGreaterThan(0)
+      const fire = (event: Record<string, unknown>): void => {
+        for (const fn of listeners.keydown ?? []) fn({ preventDefault: () => {}, ...event })
+      }
+      fire({ key: 'k', ctrlKey: true }) // missing alt: no trigger
+      fire({ key: 'k', ctrlKey: true, altKey: true, repeat: true })
+      expect(commands.filter((c) => c.includes('"op":"optimize"'))).toHaveLength(0)
+      fire({ key: 'K', ctrlKey: true, altKey: true })
+      await flush()
+      expect(commands.filter((c) => c.includes('"op":"optimize"'))).toHaveLength(1)
+      // Preview favorite drives the history command.
+      const tree = shim.render(button, composerProps({ input: { draft: 'hello draft' } }))
+      const favorite = elementsOf(tree).find((node) => node.type === 'button' && textOf(node).includes('preview.favorite'))
+      expect(favorite).toBeDefined()
+      handlerOf(favorite, 'onClick')?.()
+      await flush()
+      expect(commands.some((c) => c.includes('--favorite last'))).toBe(true)
+    } finally {
+      if (previous === undefined) delete globals.document
+      else globals.document = previous
+    }
+  })
+
+  it('refuses reserved shortcut values in settings and arms clear-history', async () => {
+    const shim = createReactShim()
+    const forms = createFaithfulConfigForms({
+      value: { shortcutOptimize: 'mod+shift+o', historyEnabled: true },
+    })
+    const run = await applyOnMinimalHost({ react: shim.react, configForms: forms.service })
+    const section = componentOf(run, 'settings.section')
+    const keys = (key: string) => key
+    let tree = shim.render(section, { t: keys })
+    handlerOf(controlFor(tree, 'shortcutOptimize'), 'onBlur')?.(changeEvent('shortcutOptimize', 'mod+c'))
+    handlerOf(controlFor(tree, 'shortcutOptimize'), 'onBlur')?.(changeEvent('shortcutOptimize', 'banana'))
+    handlerOf(controlFor(tree, 'shortcutOptimize'), 'onBlur')?.(changeEvent('shortcutOptimize', 'ctrl+shift+p'))
+    await flush()
+    expect(forms.writes).toEqual([{ field: 'shortcutOptimize', value: 'ctrl+shift+p' }])
+    tree = shim.render(section, { t: keys })
+    expect(textOf(tree)).toContain('field.historyEnabled')
+    const clear = elementsOf(tree).find((node) => node.type === 'button' && textOf(node).includes('action.clearHistory'))
+    expect(clear).toBeDefined()
+    handlerOf(clear, 'onClick')?.()
+    tree = shim.render(section, { t: keys })
+    expect(textOf(tree)).toContain('action.clearHistoryConfirm')
   })
 })

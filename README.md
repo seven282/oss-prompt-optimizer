@@ -7,9 +7,10 @@
 
 [English](README.en.md) | 简体中文
 
-> 把随手写的一句话改写成专业、可直接使用的提示词。
+> 把随手写的一句话改写成专业、可直接使用的提示词——点 ✨、按快捷键，或敲 `/optimize`。
 
-DeepSeek Harness 插件。由内置元提示词驱动，经 harness 的 `LLM` 服务完成 —— **不直连任何 API、不触碰凭据**。
+DeepSeek Harness（dsh）插件：变量保真、上下文感知、三种输出形态，附评测 A/B 门。
+由内置元提示词驱动，经 harness 的 `LLM` 服务完成 —— **不直连任何 API、不触碰凭据**。
 
 npm 包名与仓库名是 `oss-prompt-optimizer`；安装后在宿主里的**条目 id 与设置命名空间**是 `prompt-optimizer`。
 
@@ -112,7 +113,7 @@ dsh plugin --profile web remove oss-prompt-optimizer
 **集成与运维**
 
 - **自动优化钩子** — 以 `/optimize ` 开头的消息在进入模型前被自动优化（前缀剥离）；无前缀消息原样进入模型。`/optimize --auto` 控制开关。
-- **设置面板** — 左下角「设置」→ 左侧栏「提示词优化」；核心开关与高级区（模型来源 / 超时 / 上下文预算 / 写回前预览）共 14 项，
+- **设置面板** — 左下角「设置」→ 左侧栏「提示词优化」；核心开关与高级区（模型来源 / 超时 / 上下文预算 / 写回前预览）共 16 项，
   改动**即时生效并持久化**。宿主无设置服务或当前连接不可写时，面板**降级为只读并写明原因**。
 - **可选预览模式** — `previewBeforeWrite` 默认关（保持直写）；开启后 ✨ 先展示原文 / 优化结果 diff，可复制、按更简洁 / 更详细 / 更技术方向再优化，
   确认后才写回，放弃则草稿原样保留。自动优化钩子路径无预览（消息直接进入模型），恢复靠关闭钩子或改用 ✨ / 命令。
@@ -142,16 +143,21 @@ dsh plugin --profile web remove oss-prompt-optimizer
 | `--select` | 上次择优的候选数、胜者与分数（未开启时说明如何开启） |
 | `--feedback` | 宿主反馈计数与温度偏置 |
 | `--insights` | 当前会话的学习洞察（任务类型分布、偏好配置、成功率） |
+| `--history [fav\|show <编号>\|clear]` | 历史/收藏（需开启 `historyEnabled`，默认不存原文） |
+| `--favorite [编号]` | 收藏/取消收藏一条历史（默认最近一条） |
 
 `--language` / `--auto` / `--set-*` 都是**全局覆盖**：对所有会话生效（不是只对当前会话），重启后回落配置值。
 
-`/optimize-eval` 子命令：`run [标签] [--all] [--mine]`（默认跑金标集 core 子集 8 例）、`baseline [标签]`、`show`、`list`、`rubric`、`cases`。
+`/optimize-eval` 子命令：`run [标签] [--all] [--mine]`（默认 core 子集 8 例）、
+`ab [标签] [--variant local:on|select:N]`（配对跑，输出指纹与非劣门）、
+`ab-compare <标签A> <标签B>`（离线配对，零调用）、`baseline [标签]`、`show`、
+`list`、`rubric`、`cases`。见 [docs/eval-ab.md](docs/eval-ab.md)。
 `--mine` 只有在配置开启 `evalMineSessions: true` 时才生效（开启后无旗标也会挖掘）；挖掘会检索**本机全部会话**，命中的指令片段会作为评测样本**送模型**，只在内存中使用、不落盘。
 典型用法：改模板或管线前先 `run` + `baseline` 固定基准，改完再 `run`，用末行的 `DELTA` 证明这次改动**确实**更好。
 
 ## 配置
 
-设置面板列**核心开关 8 项 + 高级区 6 项**（高级区改动同样即时生效）：
+设置面板列**核心开关 8 项 + 高级区 8 项**（高级区改动同样即时生效）：
 
 | 字段 | 默认 | 作用 |
 |---|---|---|
@@ -168,6 +174,8 @@ dsh plugin --profile web remove oss-prompt-optimizer
 | `contextMaxMessages` | `10` | 上下文采集最近消息条数上限；`0` 关闭 |
 | `contextMaxTokens` | `800` | 上下文 token 预算；`0` 关闭截断 |
 | `previewBeforeWrite` | `false` | ✨ 写回前预览（默认关 = 直写） |
+| `shortcutOptimize` | `mod+shift+o` | ✨ 快捷键（空/`none` 关闭，保留组合不绑定） |
+| `historyEnabled` | `false` | 历史/收藏（默认关，开启后原文存本机 `state.json`） |
 
 其余（温度 / 模板 / 评测 / 择优…）默认已调优，写在 `cordis.patch.yml`。设置由宿主按 profile 保存：web 与桌面各自 profile 的设置互不自动同步；
 桌面 profile 名未公开，不要照抄 web 命令猜名（桌面真机验证仍待 P9）。

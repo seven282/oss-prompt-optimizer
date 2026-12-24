@@ -456,6 +456,20 @@ export interface Config {
     clarifyQuestions: boolean;
     /** Most clarifying questions attached to one result. */
     clarifyMaxQuestions: number;
+    /**
+     * Keyboard shortcut for the ✨ button (batch 5), e.g. `mod+shift+o`
+     * (`mod` = Cmd on macOS, Ctrl elsewhere). `''`/`none` disables it.
+     * Invalid or browser-reserved specs never bind (see `shortcut.ts`).
+     */
+    shortcutOptimize: string;
+    /**
+     * Opt-in prompt history / favorites (batch 5, default off): when on,
+     * successful runs store raw input+output in state.json (0600, capped)
+     * for `/optimize --history`. Off stores nothing.
+     */
+    historyEnabled: boolean;
+    /** Most history entries kept (favorites are never auto-evicted). */
+    historyMaxEntries: number;
 }
 /**
  * Fields the settings panel can change **without restarting the plugin**.
@@ -483,7 +497,7 @@ export interface Config {
  * The list mirrors the client's `PO_FIELDS` (the core switches on the plugin's
  * own settings page); `tests/client-apply.test.ts` asserts the two stay aligned.
  */
-export declare const LIVE_CONFIG_KEYS: readonly ['outputStyle', 'situationProfileLevel', 'contextAware', 'cacheEnabled', 'optimizationProfile', 'localTemplate', 'autoOptimize', 'autoAdapt', 'provider', 'model', 'timeoutMs', 'contextMaxMessages', 'contextMaxTokens', 'previewBeforeWrite'];
+export declare const LIVE_CONFIG_KEYS: readonly ['outputStyle', 'situationProfileLevel', 'contextAware', 'cacheEnabled', 'optimizationProfile', 'localTemplate', 'autoOptimize', 'autoAdapt', 'provider', 'model', 'timeoutMs', 'contextMaxMessages', 'contextMaxTokens', 'previewBeforeWrite', 'shortcutOptimize', 'historyEnabled'];
 /**
  * Loader schema: validates configuration and fills defaults at plugin load.
  * Invalid configuration fails the load loudly (harness convention).

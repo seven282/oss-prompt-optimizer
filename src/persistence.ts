@@ -22,6 +22,7 @@ import type { StatusEvent } from './status.js'
 import type { OptimizeStats } from './optimizer.js'
 import type { EvalRun } from './eval.js'
 import { parseLearningState, type LearningState } from './learning.js'
+import { parseHistoryEntries, type PromptHistoryEntry } from './history.js'
 
 /** Schema version — bump when the on-disk shape changes (old files ignored). */
 export const PERSIST_VERSION = 1
@@ -61,6 +62,11 @@ export interface PersistData {
    * The value is a plain JSON object of numeric Beta parameters — no text.
    */
   banditState?: LearningState
+  /**
+   * Opt-in prompt history (batch 5, additive). Raw input/output text —
+   * present only when the user enabled `historyEnabled`; same 0600 file.
+   */
+  promptHistory?: PromptHistoryEntry[]
 }
 
 /** Serialize a state document to the on-disk JSON string. */
@@ -103,6 +109,7 @@ export function parseState(text: string): PersistData | null {
       // Additive field: repair through the same best-effort parser the runtime
       // uses, so a truncated/corrupt posterior cannot crash plugin load.
       ...(raw.banditState !== undefined ? { banditState: parseLearningState(raw.banditState) } : {}),
+      ...(raw.promptHistory !== undefined ? { promptHistory: parseHistoryEntries(raw.promptHistory) } : {}),
     }
   } catch {
     return null

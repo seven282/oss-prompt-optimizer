@@ -72,7 +72,7 @@ export { DEFAULT_TEMPLATES, validateTemplateSet } from './templates.js';
 export type { TemplateSet } from './templates.js';
 export { assertInput, estimateTokens, hasAllSections, hasOptimizedSections, hasSubstantialContent, hasValidSections, REQUIRED_SECTIONS, sectionBody, truncateByTokens, truncateInput, } from './validate.js';
 export default PromptOptimizerService;
-export { EVAL_JUDGE_COMPLETE_RATE_MIN, EVAL_LENGTH_BUDGET_TOLERANCE, GOLDEN_SET, GOLDEN_SET_VERSION, INJECTION_PROBES, WEAK_REFERENCE, buildRun, calibratesAsExpected, checkDeterministic, compareToBaseline, contaminationViolations, deterministicPasses, evalCasesDigest, evalConfigFingerprint, evalTextHash, evalVerdictToken, formatEvalComparison, formatEvalRun, normalizeForCanary, selectCases, } from './eval.js';
+export { EVAL_JUDGE_COMPLETE_RATE_MIN, EVAL_LENGTH_BUDGET_TOLERANCE, GOLDEN_SET, GOLDEN_SET_VERSION, INJECTION_PROBES, WEAK_REFERENCE, buildRun, compareEvalAb, evalAbToken, formatEvalAb, calibratesAsExpected, checkDeterministic, compareToBaseline, contaminationViolations, deterministicPasses, evalCasesDigest, evalConfigFingerprint, evalTextHash, evalVerdictToken, formatEvalComparison, formatEvalRun, normalizeForCanary, selectCases, } from './eval.js';
 export type { CaseResult, ContaminationViolation, DeterministicResult, EvalCalls, EvalCase, EvalComparison, EvalComparisonOptions, EvalFingerprintInput, EvalOutputStyle, EvalRun, } from './eval.js';
 export { DEFAULT_RUBRIC, aggregateJudge, applicableDimensions, buildJudgeSystem, buildJudgeUser, parseJudgeReport, resolveRubric, } from './judge.js';
 export type { DimensionScore, JudgeContract, JudgeReport, RubricDimension } from './judge.js';
@@ -82,3 +82,7 @@ export type { ExpandedReference, ReferenceExpansion, ReferenceExpansionOptions, 
 export { buildClarifyingQuestions, clarifyAnswersBlock } from './clarify.js';
 export { isTransientProviderError } from './llm.js';
 export { deriveSessionContext } from './context.js';
+export { RESERVED_SHORTCUTS, matchesShortcut, parseShortcut, validateShortcut } from './shortcut.js';
+export type { ParsedShortcut, ShortcutEventLike, ShortcutValidation } from './shortcut.js';
+export { HISTORY_ENTRY_MAX_CHARS, HISTORY_MAX_ENTRIES, appendHistory, historyEntryId, historyPreview, makeHistoryEntry, parseHistoryEntries, toggleFavorite, } from './history.js';
+export type { PromptHistoryEntry } from './history.js';

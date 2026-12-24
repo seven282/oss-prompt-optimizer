@@ -465,6 +465,20 @@ export interface Config {
   clarifyQuestions: boolean
   /** Most clarifying questions attached to one result. */
   clarifyMaxQuestions: number
+  /**
+   * Keyboard shortcut for the ✨ button (batch 5), e.g. `mod+shift+o`
+   * (`mod` = Cmd on macOS, Ctrl elsewhere). `''`/`none` disables it.
+   * Invalid or browser-reserved specs never bind (see `shortcut.ts`).
+   */
+  shortcutOptimize: string
+  /**
+   * Opt-in prompt history / favorites (batch 5, default off): when on,
+   * successful runs store raw input+output in state.json (0600, capped)
+   * for `/optimize --history`. Off stores nothing.
+   */
+  historyEnabled: boolean
+  /** Most history entries kept (favorites are never auto-evicted). */
+  historyMaxEntries: number
 }
 
 /**
@@ -511,6 +525,9 @@ export const LIVE_CONFIG_KEYS = [
   'contextMaxMessages',
   'contextMaxTokens',
   'previewBeforeWrite',
+  // Batch 5: read per keypress / per completed run, so panel edits apply live.
+  'shortcutOptimize',
+  'historyEnabled',
 ] as const
 
 /**
@@ -635,4 +652,7 @@ export const Config: z<Config> = z.object({
   referenceTotalMaxBytes: z.number().step(1).min(1).max(4194304).default(65536),
   clarifyQuestions: z.boolean().default(false),
   clarifyMaxQuestions: z.number().step(1).min(1).max(5).default(3),
+  shortcutOptimize: z.string().default('mod+shift+o').volatile(),
+  historyEnabled: z.boolean().default(false).volatile(),
+  historyMaxEntries: z.number().step(1).min(1).max(200).default(50),
 }) as unknown as z<Config>

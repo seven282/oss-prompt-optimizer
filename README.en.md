@@ -8,9 +8,12 @@
 [简体中文](README.md) | English
 
 > Turn a casually written sentence into a professional, ready-to-use prompt.
+> Click ✨, press the shortcut, or type `/optimize`.
 
-A DeepSeek Harness plugin. A built-in meta-prompt drives the rewrite through the harness `LLM`
-service — it **never calls an external API and never touches credentials**.
+A DeepSeek Harness (dsh) plugin: variable fidelity, context awareness, three
+output shapes, and a built-in eval A/B gate. A built-in meta-prompt drives the
+rewrite through the harness `LLM` service — it **never calls an external API
+and never touches credentials**.
 
 The npm package and repository are named `oss-prompt-optimizer`; inside the harness the
 **entry id and settings namespace** are `prompt-optimizer`.
@@ -168,7 +171,7 @@ takes effect. Then pick any entry point:
   toggles it.
 - **Settings panel** — Settings (bottom left) → **Prompt Optimizer** in the sidebar. Eight core
   switches plus an advanced section (model source / timeout / context budget / preview before
-  write-back), 14 fields total, apply immediately and persist. When the host exposes no writable
+  write-back), 16 fields total, apply immediately and persist. When the host exposes no writable
   config service the panel **degrades to read-only and says why**.
 - **Optional preview mode** — `previewBeforeWrite` is off by default (direct write-back stays).
   When on, ✨ first shows an original / optimized diff with copy and concise / detailed / technical
@@ -204,12 +207,17 @@ Flags for `/optimize`:
 | `--select` | The last selection's candidate count, winner and score (with a hint on enabling it) |
 | `--feedback` | Host feedback counts and the temperature bias |
 | `--insights` | This session's learning insights (task-type distribution, preferred configs, success rate) |
+| `--history [fav\|show <n>\|clear]` | History / favorites (needs `historyEnabled`; no raw text stored by default) |
+| `--favorite [n]` | Favorite/unfavorite a history entry (latest by default) |
 
 `--language`, `--auto` and `--set-*` are **global overrides**: they apply to every session
 (not just the current one) and fall back to the configured values on restart.
 
 `/optimize-eval` subcommands: `run [label] [--all] [--mine]` (8 core cases by default),
-`baseline [label]`, `show`, `list`, `rubric`, `cases`. `--mine` only takes effect when
+`ab [label] [--variant local:on|select:N]` (paired control/variant run with
+fingerprints and a non-inferiority gate), `ab-compare <labelA> <labelB>`
+(offline pairing, zero calls), `baseline [label]`, `show`, `list`, `rubric`,
+`cases`. See [docs/eval-ab.en.md](docs/eval-ab.en.md). `--mine` only takes effect when
 `evalMineSessions: true` is set in config (once enabled, runs mine even without the flag);
 mining searches **every session on this machine** and sends the matched instruction
 snippets **to the model** as eval cases, in memory only — never written to disk.
@@ -218,7 +226,7 @@ afterwards and let the trailing `DELTA` show the change really was an improvemen
 
 ## Configuration
 
-The settings panel lists **eight core switches plus six advanced fields**
+The settings panel lists **eight core switches plus eight advanced fields**
 (advanced edits also apply immediately):
 
 | Field | Default | Purpose |
@@ -236,6 +244,8 @@ The settings panel lists **eight core switches plus six advanced fields**
 | `contextMaxMessages` | `10` | Recent messages gathered for context; `0` disables |
 | `contextMaxTokens` | `800` | Context token budget; `0` disables truncation |
 | `previewBeforeWrite` | `false` | Preview before ✨ write-back (off by default = direct write) |
+| `shortcutOptimize` | `mod+shift+o` | ✨ shortcut (empty/`none` disables) |
+| `historyEnabled` | `false` | History / favorites (off by default) |
 
 Everything else (temperature, templates, evaluation, selection…) is tuned by default and
 lives in `cordis.patch.yml`. Settings are saved by the host per profile: web and desktop profiles do
