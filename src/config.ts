@@ -417,6 +417,24 @@ export interface Config {
    */
   selectJudge: boolean
   /**
+   * How the judge ranks candidates (P-D). `pointwise` (default) scores each
+   * candidate 1–5 and adopts a challenger only past `selectMinGain`.
+   * `pairwise` compares each challenger against the baseline head-to-head
+   * in both presentation orders and adopts it only when both orders agree —
+   * sharper when scores compress at the top of the scale, at up to
+   * `2·(selectCandidates−1)` judge calls. Ignored when `selectJudge` is
+   * `false` (structural ranking has no verdicts to compare).
+   */
+  selectMode: 'pointwise' | 'pairwise'
+  /**
+   * Focus Brief + patch plan (P-D, default off): distill goal / hard
+   * constraints / verbatim must-keeps / unknowns into a deterministic
+   * checklist appended to the role document, and turn retry diagnoses into
+   * a numbered repair plan. Zero extra model calls; off leaves the system
+   * prompt byte-identical. See `src/focus.ts`.
+   */
+  focusBrief: boolean
+  /**
    * Read the host's own per-message feedback (`messageFeedback.list`, 1.12.0
    * P1-B) and use it as a sampling bias: a session whose messages were judged
    * mostly negative gets more diversity, mostly positive gets less. Counts
@@ -640,6 +658,8 @@ export const Config: z<Config> = z.object({
   selectCandidates: z.number().step(1).min(1).max(5).default(1),
   selectMinGain: z.number().min(0).max(1).default(0.05),
   selectJudge: z.boolean().default(true),
+  selectMode: z.union(['pointwise', 'pairwise']).default('pointwise'),
+  focusBrief: z.boolean().default(false),
   feedbackAdapt: z.boolean().default(true),
   feedbackScanLimit: z.number().step(1).min(1).max(32).default(8),
   learning: z.union(['off', 'shadow', 'active']).default('off'),

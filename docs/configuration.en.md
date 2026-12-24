@@ -308,6 +308,12 @@ document, with an explicit rule retaining Japanese output.
 Built-in dimensions (`/optimize-eval rubric` lists them): `specificity` 0.25, `output-contract`
 0.25, `context` 0.2, `fidelity` 0.2, `economy` 0.1, plus an **on-demand** `safety` 0.15 for
 injection cases. Scores are 1–5, weighted-averaged and normalized to 0–1.
+Every dimension carries 5/3/1 score anchors in the judge prompt (4 and 2
+are in-between grades; anchors enter the configuration fingerprint). The
+judge budget is 4096 tokens, an incomplete or truncated report retries
+once, and the parser recovers Chinese dimension names and spellings such
+as `4分` / `4/5` while still rejecting non-integers. See
+[eval-ab.en.md](eval-ab.en.md).
 
 **A/B comparison**: `/optimize-eval ab [label] [--all] [--variant local:on|off|hybrid|select:N]`
 runs control A (isolation defaults) and variant B sequentially over the same
@@ -346,6 +352,8 @@ over-budget padding is penalized both deterministically (beyond 1.5x the budget)
 | `selectCandidates` | number 1–5 | `1` | best-of-N candidate count. `1` (default) is the historical behaviour at zero extra cost; `> 1` generates N candidates for one instruction (temperature `base + i·0.35`, capped at 2) and keeps the best. Cost and latency rise linearly; `/optimize --select` shows the last result |
 | `selectMinGain` | number 0–1 | `0.05` | Minimum lead required to replace the first candidate. A tie or a thin lead always **keeps the first candidate**, so selection can never make the common case worse |
 | `selectJudge` | boolean | `true` | Whether to rank candidates with the judge (the 1.11.0 rubric). `false` costs no extra calls and degrades to a budget-aware structural heuristic (in-band highest; thin and over-budget padded candidates are penalized); an incompletely judged candidate cannot bypass `selectMinGain`, and an unscored baseline is kept. **Independent of** the evaluation's `evalJudge` |
+| `selectMode` | `'pointwise' \| 'pairwise'` | `pointwise` | How the judge ranks. `pairwise` faces each challenger against the baseline in both presentation orders and adopts it only when both orders agree (multiple winners king-of-the-hill), at most `2·(selectCandidates−1)` judge calls; ignored when `selectJudge: false`. Listwise is not offered — see [eval-ab.en.md](eval-ab.en.md) |
+| `focusBrief` | boolean | `false` | Focus Brief + patch plan (default off): distills goal / hard constraints / verbatim must-keeps / unknowns into a deterministic checklist appended to the role document, and turns retry diagnoses into a numbered repair plan (keep the rest). Zero extra model calls; off leaves the system prompt byte-identical. Not injected on the local-template direct path |
 | `feedbackAdapt` | boolean | `true` | Whether to read the host's `messageFeedback` and turn it into a sampling-temperature bias (≥50% negative → +0.1; ≤20% → −0.1; inactive below 3 samples). **Only the rating, the category and whether a note exists are kept — the note text is never copied** |
 | `feedbackScanLimit` | number 1–32 | `8` | How many sessions `/optimize --feedback` and `--status` may read |
 

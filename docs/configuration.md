@@ -267,7 +267,7 @@
 | `evalSet` | 数组 | — | 部署自有用例，追加到内置金标集之后；`id` 与金标用例同名则**覆盖**它。字段：`id?`、`instruction`（必填）、`dimensions?`（额外启用的评分维度 id）、`mustInclude?`、`mustNotInclude?`（注入金丝雀）、`injection?` |
 | `evalRubric` | 数组 | — | 覆盖内置评分维度：`{ id, weight?, enabled? }`。`id` 写错会在**加载时**报错（不会静默用默认权重评分） |
 
-内置评分维度（`/optimize-eval rubric` 可查）：`specificity` 0.25、`output-contract` 0.25、`context` 0.2、`fidelity` 0.2、`economy` 0.1，另加**按需启用**的 `safety` 0.15（注入用例）。判分 1–5，加权平均后归一化到 0–1。
+内置评分维度（`/optimize-eval rubric` 可查）：`specificity` 0.25、`output-contract` 0.25、`context` 0.2、`fidelity` 0.2、`economy` 0.1，另加**按需启用**的 `safety` 0.15（注入用例）。判分 1–5，加权平均后归一化到 0–1。每维度带 5/3/1 分数锚点写进判官提示词（4、2 为区间分，锚点进配置指纹）；判官预算 4096 token，不完整或截断自动重试一次，解析容错回收中文维度名与 `4分`/`4/5` 等写法，非整数仍拒绝。详见 [eval-ab.md](eval-ab.md)。
 
 **可比性（1.13.9）**：金标集 26 例（core 8 + 注入探针 13，含大小写/拆写/全半角/伪造标签变体，金丝雀检查大小写不敏感并做全半角与空白归一化；`mustInclude` 保持精确子串）全部为 held-out 指令，与内置示例输入、场景骨架的 containment（阈值 0.45、无长度豁免）由测试与 P10 静态门守着。每次 run 记录判官完整率（`judgeAttempted`/`judgeComplete`/`completeRate`）、配置指纹（形态/温度/profile/本地模板/择优/示例与模板哈希/输出语言/长度预算/rubric 权重/金集版本与用例哈希）、耗时与调用拆分（优化/判官/择优）；判官开启且完整率 <95%，或指纹与基线不同，verdict 降级 `no-score` 并说明原因——不可比不判通过也不判回归。评测走隔离通道：不写缓存、episode、stats 与事件，不触发 `autoAdapt`/learning/反馈偏置/用户覆盖，本地模板默认 `off`、择优默认 1（显式传入才启用且进指纹）；真实 `optimize` 行为不受影响。判官提示词注入当前形态规则、长度预算与输出语言，超预算注水在确定性层（>1.5 倍预算）与 `economy` 维度双重扣分。
 
@@ -287,6 +287,8 @@
 | `selectCandidates` | number 1–5 | `1` | best-of-N 候选数。`1`（默认）＝历史行为、零额外成本；`> 1` 时同一条指令生成 N 个候选（温度 `base + i·0.35`，上限 2）并保留最好的一个。成本与延迟随此值线性上升；`/optimize --select` 可查上次结果 |
 | `selectMinGain` | number 0–1 | `0.05` | 换用非首个候选所需的最低领先幅度。平局或微弱领先一律**保留第一个候选**（择优不可能让常见情况变差） |
 | `selectJudge` | boolean | `true` | 是否用判官（1.11.0 rubric）给候选排序。`false` → 零额外调用，退化为结构启发式排序（预算感知：达标区间最高，过短与超预算注水都扣分）；判官未完整判分的候选不能绕过 `selectMinGain`，基线未判分时保留基线。与评测的 `evalJudge` **互相独立** |
+| `selectMode` | `'pointwise' \| 'pairwise'` | `pointwise` | 判官排序方式。`pairwise` 时每个挑战者与基线正反两序各比一次、双序都胜才换人（多胜者 king-of-the-hill），至多 `2·(selectCandidates−1)` 次判官调用；`selectJudge: false` 时忽略。listwise 不提供，理由见 [eval-ab.md](eval-ab.md) |
+| `focusBrief` | boolean | `false` | 专注简报 + 修补计划（默认关）：把目标/硬约束/必须原样保留/未知项提炼成确定性清单附在角色文档后，重试诊断改为编号修补计划（其余不动）。零额外模型调用；关闭时系统提示词与旧版逐字一致。本地模板直出路径不注入 |
 | `feedbackAdapt` | boolean | `true` | 是否读取宿主 `messageFeedback` 并把反馈折算成采样温度偏置（负面 ≥50% → +0.1；≤20% → −0.1；样本 <3 不生效）。**只记 rating/分类/是否含备注，备注原文永不复制** |
 | `feedbackScanLimit` | number 1–32 | `8` | `/optimize --feedback` 与 `--status` 最多读取多少个会话的反馈 |
 

@@ -116,8 +116,14 @@ takes effect. Then pick any entry point:
   concurrently
   (temperature ladder `base + i·0.35`) and the best one is kept. Three rules are fixed: the gate
   decides eligibility and the score only ranks; a candidate must beat the baseline `selectMinGain`
-  to replace it; a dimension the judge skipped leaves the candidate unscored. ⚠️ The local-template
-  path produces no candidates.
+  to replace it; a dimension the judge skipped leaves the candidate unscored.
+  Every judge dimension carries 5/3/1 score anchors, an incomplete report retries once;
+  `selectMode: 'pairwise'`
+  switches to both-orders head-to-head verdicts (adopted only when both orders agree).
+  ⚠️ The local-template path produces no candidates.
+- **Focus Brief (opt-in)** — with `focusBrief: true`, goal / constraints / must-keeps /
+  unknowns are distilled into a deterministic checklist appended to the role document, and retry
+  diagnoses become a numbered repair plan; zero extra calls, off leaves the prompt byte-identical.
 - **Host feedback signal** — reads the host's `messageFeedback` (human thumbs up/down) and turns it
   into a **temperature bias** (≥50% negative → +0.1, ≤20% → −0.1, no effect below 3 samples). It
   judges **past answers**, so it only biases and states why — it never poses as a quality score.

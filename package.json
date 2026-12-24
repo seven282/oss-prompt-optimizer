@@ -1,6 +1,6 @@
 {
   "name": "oss-prompt-optimizer",
-  "version": "1.14.2",
+  "version": "1.14.3",
   "description": "DeepSeek Harness (dsh) plugin: one click or shortcut turns a rough instruction into a professional prompt — plain, Role/Task/Goal or four-section output, variable fidelity, opt-in history/favorites, and a built-in eval A/B gate. No direct API calls, no credentials.",
   "repository": {
     "type": "git",

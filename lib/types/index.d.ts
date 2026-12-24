@@ -64,8 +64,8 @@ export { adoptLiveConfig, followVolatileUpdates, isVolatileRef, plainConfig, VOL
 export type { VolatileRef } from './live-config.js';
 export { formatStatus } from './status.js';
 export type { StatusSnapshot, StatusEvent } from './status.js';
-export { selectCandidatePure, scoreCandidates, candidateTemperature, structuralScore, formatSelection, selectionToken } from './select.js';
-export type { Candidate, CandidateGate, CandidateJudge, CandidateScore, SelectionSummary } from './select.js';
+export { selectCandidatePure, selectPairwise, scoreCandidates, candidateTemperature, structuralScore, formatSelection, selectionToken } from './select.js';
+export type { Candidate, CandidateGate, CandidateJudge, CandidateScore, PairwiseCompareFn, PairwiseMatch, SelectionSummary } from './select.js';
 export { feedbackBias, feedbackItems, formatFeedback, mergeItems, normalizeItem } from './feedback.js';
 export type { FeedbackLedger, MessageFeedbackLike } from './feedback.js';
 export { DEFAULT_TEMPLATES, validateTemplateSet } from './templates.js';
@@ -74,8 +74,10 @@ export { assertInput, estimateTokens, hasAllSections, hasOptimizedSections, hasS
 export default PromptOptimizerService;
 export { EVAL_JUDGE_COMPLETE_RATE_MIN, EVAL_LENGTH_BUDGET_TOLERANCE, GOLDEN_SET, GOLDEN_SET_VERSION, INJECTION_PROBES, WEAK_REFERENCE, buildRun, compareEvalAb, evalAbToken, formatEvalAb, calibratesAsExpected, checkDeterministic, compareToBaseline, contaminationViolations, deterministicPasses, evalCasesDigest, evalConfigFingerprint, evalTextHash, evalVerdictToken, formatEvalComparison, formatEvalRun, normalizeForCanary, selectCases, } from './eval.js';
 export type { CaseResult, ContaminationViolation, DeterministicResult, EvalCalls, EvalCase, EvalComparison, EvalComparisonOptions, EvalFingerprintInput, EvalOutputStyle, EvalRun, } from './eval.js';
-export { DEFAULT_RUBRIC, aggregateJudge, applicableDimensions, buildJudgeSystem, buildJudgeUser, parseJudgeReport, resolveRubric, } from './judge.js';
-export type { DimensionScore, JudgeContract, JudgeReport, RubricDimension } from './judge.js';
+export { DEFAULT_RUBRIC, JUDGE_MAX_TOKENS, aggregateJudge, applicableDimensions, buildJudgeSystem, buildJudgeUser, buildPairwiseSystem, buildPairwiseUser, parseJudgeReport, parsePairwiseVerdict, resolveRubric, } from './judge.js';
+export type { DimensionScore, JudgeContract, JudgeReport, PairwiseVerdict, RubricDimension } from './judge.js';
+export { buildFocusBrief, buildPatchPlan, focusBriefIsEmpty, renderFocusBrief, renderPatchPlan } from './focus.js';
+export type { FocusBrief, PatchPlanItem } from './focus.js';
 export { bigramContainment } from './cache.js';
 export { expandReferences, hasCurrentSessionToken, hasReferenceToken, isSensitiveFileName } from './references.js';
 export type { ExpandedReference, ReferenceExpansion, ReferenceExpansionOptions, ReferenceRejectReason, RejectedReference, } from './references.js';

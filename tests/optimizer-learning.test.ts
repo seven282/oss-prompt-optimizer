@@ -104,6 +104,8 @@ const BASE: Config = {
   selectCandidates: 1,
   selectMinGain: 0.05,
   selectJudge: false,
+  selectMode: 'pointwise',
+  focusBrief: false,
   feedbackAdapt: false,
   feedbackScanLimit: 8,
   learning: 'off',

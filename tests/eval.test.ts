@@ -641,6 +641,8 @@ describe('P-B configuration fingerprint', () => {
     localTemplate: 'off',
     selectCandidates: 1,
     selectJudge: true,
+    selectMode: 'pointwise',
+    focusBrief: false,
     evalJudge: true,
     examplesDigest: 'builtin-or-none',
     builtinExamples: true,

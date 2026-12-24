@@ -63,8 +63,8 @@ export type { StatusSnapshot, StatusEvent } from './status.js'
 // 1.12.0: the best-of-N ranking rules and the host-feedback counters are pure
 // functions, exported so a deployment can reason about (or test) the exact
 // gates a candidate must clear without going through the service.
-export { selectCandidatePure, scoreCandidates, candidateTemperature, structuralScore, formatSelection, selectionToken } from './select.js'
-export type { Candidate, CandidateGate, CandidateJudge, CandidateScore, SelectionSummary } from './select.js'
+export { selectCandidatePure, selectPairwise, scoreCandidates, candidateTemperature, structuralScore, formatSelection, selectionToken } from './select.js'
+export type { Candidate, CandidateGate, CandidateJudge, CandidateScore, PairwiseCompareFn, PairwiseMatch, SelectionSummary } from './select.js'
 export { feedbackBias, feedbackItems, formatFeedback, mergeItems, normalizeItem } from './feedback.js'
 export type { FeedbackLedger, MessageFeedbackLike } from './feedback.js'
 export { DEFAULT_TEMPLATES, validateTemplateSet } from './templates.js'
@@ -126,14 +126,23 @@ export type {
 } from './eval.js'
 export {
   DEFAULT_RUBRIC,
+  JUDGE_MAX_TOKENS,
   aggregateJudge,
   applicableDimensions,
   buildJudgeSystem,
   buildJudgeUser,
+  buildPairwiseSystem,
+  buildPairwiseUser,
   parseJudgeReport,
+  parsePairwiseVerdict,
   resolveRubric,
 } from './judge.js'
-export type { DimensionScore, JudgeContract, JudgeReport, RubricDimension } from './judge.js'
+export type { DimensionScore, JudgeContract, JudgeReport, PairwiseVerdict, RubricDimension } from './judge.js'
+
+// P-D: Focus Brief + patch plan are pure layers, exported so a deployment
+// can preview the checklist a run would inject before enabling it.
+export { buildFocusBrief, buildPatchPlan, focusBriefIsEmpty, renderFocusBrief, renderPatchPlan } from './focus.js'
+export type { FocusBrief, PatchPlanItem } from './focus.js'
 export { bigramContainment } from './cache.js'
 
 // Batch 4: reference expansion and clarifying questions are pure,
