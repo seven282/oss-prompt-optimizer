@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Service, type Context } from '@deepseek-ai/cordis'
 // Type-only: erased at compile time, so a harness rename cannot break loading.
 import type { ReasoningEffortId, TokenUsage } from '@deepseek-ai/dsh-llm'
@@ -7,6 +8,7 @@ import type { ReasoningEffortId, TokenUsage } from '@deepseek-ai/dsh-llm'
 // 不会让宿主启动失败。
 import {
   deadline,
+  MAX_TIMER_DELAY_MS,
   deepFreeze,
   formatCompatReport,
   probeCapabilities,
@@ -47,13 +49,15 @@ import { registerPromptOptimizeGuidance, registerPromptOptimizeTool } from './to
 import { registerAutoOptimizeHook } from './hook.js'
 import { registerOptimizeCommand } from './command.js'
 import { DEFAULT_TEMPLATES, validateTemplateSet, type TemplateSet } from './templates.js'
-import { MaxTokensError, assembleStream, finishToError } from './llm.js'
+import { MaxTokensError, assembleStream, finishToError, isTransientProviderError } from './llm.js'
 import { buildDiagnosis, refineInstruction } from './diagnose.js'
 import { buildIterateSystem, buildOptimizeSystem, type PromptBuildContext } from './prompt.js'
 import { buildSituationProfile, detectTaskSubtype, goalAlignment, goalDrift, mergeGoals, type GoalProfile, type SituationProfile } from './situation.js'
 import { bigramJaccard, createOptimizeCache, fnv1a, type OptimizeCache } from './cache.js'
 import { buildLocalTemplate, buildRefinePrompt, goalAnchorsScore, localTemplateGate, type LocalTemplateMode } from './local.js'
 import { fenceData } from './fence.js'
+import { expandReferences, hasReferenceToken, type ReferenceExpansion } from './references.js'
+import { buildClarifyingQuestions, clarifyAnswersBlock } from './clarify.js'
 import { missingVariables, scanVariables, variableDiagnosis } from './variables.js'
 import { EpisodeLog, truncateEpisodeInput, type Episode } from './episode.js'
 import { PERSIST_MAX_EVAL_RUNS, PERSIST_VERSION, createPersistence, cropEpisodes, cropEvents, type PersistAdapter, type PersistData } from './persistence.js'
@@ -167,6 +171,40 @@ interface CachedOptimize {
   model: string
 }
 
+/** Provider-usage meter active while an evaluation run spends (P-B). */
+interface EvalMeter {
+  kind: 'optimizer' | 'judge' | 'select'
+  calls: EvalCalls
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
+/**
+ * Per-run attribution state (batch 4 P2). One instance per top-level
+ * optimize/iterate/eval run, carried by AsyncLocalStorage so concurrent
+ * runs — the tool declares itself concurrency-safe — can never reset or
+ * inherit each other's call count, usage, route or learning signal.
+ * Best-of-N candidates share their parent run's state on purpose: their
+ * calls and usage belong to that one run. `abandoned` is set when the
+ * whole-run timeout fires while the host stream is still pending; the
+ * late completion then writes no stats, events or cache attribution.
+ */
+interface RunState {
+  callCount: number
+  usage: RunUsage
+  route: ResolvedRoute | undefined
+  learning: LearningSignal | undefined
+  evalMeter: EvalMeter | undefined
+  abandoned: boolean
+}
+
+/** A fresh per-run state; `evalMeter` is set only for evaluation runs. */
+function freshRunState(evalMeter?: EvalMeter): RunState {
+  return { callCount: 0, usage: emptyUsage(), route: undefined, learning: undefined, evalMeter, abandoned: false }
+}
+
 /**
  * The `promptOptimizer` service (class-form plugin): optimizes raw
  * instructions into professional four-section prompts through the harness
@@ -223,8 +261,6 @@ export class PromptOptimizerService extends Service {
    * on user feedback.
    */
   private readonly learningState: LearningState
-  /** The learning decision for the current run, attached to events/episodes. */
-  private currentLearning: LearningSignal | undefined
   /** Layer 3: User overrides (runtime, set via commands). */
   private userOverrides: UserOverrides = {}
   /** Lightweight run statistics (观测, roadmap 要优化的功能 #2). */
@@ -274,17 +310,18 @@ export class PromptOptimizerService extends Service {
     feedbackNegative: 0,
     feedbackBiasApplied: 0,
   }
-  /** Model-call count of the current run (reset by runPipeline). */
-  private runCallCount = 0
-  /** Provider-reported usage of the current run (reset with `runCallCount`). */
-  private runUsage: RunUsage = emptyUsage()
   /**
-   * The route the current run actually called (1.13.0), captured at the single
-   * place a model call is made (`generateOnce`). Undefined for a run that never
-   * reaches the model — which is precisely what keeps a local zero-token render
-   * and a cache hit from naming a model they never used.
+   * Per-run attribution (batch 4 P2): the AsyncLocalStorage store of the
+   * run currently executing on this async chain. The fallback covers
+   * calls made outside any run wrapper (none in the public surface) so
+   * attribution reads never throw.
    */
-  private runRoute: ResolvedRoute | undefined
+  private readonly runContext = new AsyncLocalStorage<RunState>()
+  private readonly fallbackRunState = freshRunState()
+  /** The current run's attribution state (see `RunState`). */
+  private get runState(): RunState {
+    return this.runContext.getStore() ?? this.fallbackRunState
+  }
   /** P1（1.8.1）state persistence adapter (noop when persistState off). */
   private readonly persistence: PersistAdapter
   /** The resolved judge rubric (1.11.0); construction fails loudly on an unknown override id. */
@@ -305,19 +342,6 @@ export class PromptOptimizerService extends Service {
    * restart would be a report about a run nobody can inspect.
    */
   private lastSelection: SelectionSummary | undefined
-  /**
-   * Active evaluation meter (P-B): while `runEval` runs, model calls and
-   * provider usage accumulate HERE instead of the cumulative stats ledger,
-   * split by who spent them. `kind` is set by the caller about to spend.
-   */
-  private evalMeter: {
-    kind: 'optimizer' | 'judge' | 'select'
-    calls: EvalCalls
-    inputTokens: number
-    outputTokens: number
-    cacheReadTokens: number
-    cacheWriteTokens: number
-  } | undefined
   /** Debounce timer for state persistence. */
   private persistTimer: ReturnType<typeof setTimeout> | undefined
   /** Pending state captured at debounce time. */
@@ -543,6 +567,146 @@ export class PromptOptimizerService extends Service {
     return this.config.evalMineSessions
   }
 
+  /**
+   * Whether `@file:`/`@session:` reference expansion is enabled by
+   * configuration. The command/hook/tool layers read this to gather the
+   * current-session context for an explicit `@session:current` token
+   * even when `contextAware` is off — the token is the opt-in.
+   */
+  isReferenceExpansionEnabled(): boolean {
+    return this.config.referenceExpansion === true
+  }
+
+  /** Effective whole-run timeout: explicit config, else derived (batch 4). */
+  private effectiveRunTimeoutMs(): number {
+    const configured = this.config.runTimeoutMs
+    if (configured > 0) return Math.min(configured, MAX_TIMER_DELAY_MS)
+    return Math.min(this.config.timeoutMs * (this.config.maxCalls + 2), MAX_TIMER_DELAY_MS)
+  }
+
+  /**
+   * Run one top-level optimization under its per-run attribution state
+   * and the whole-run timeout ceiling (batch 4 P2).
+   *
+   * The ceiling is a race, not only a signal: a host stream that ignores
+   * abort cannot hold the caller past it. On expiry the run is marked
+   * abandoned, so when the late stream settles it writes no stats,
+   * events, episodes or cache entry — attribution stays with the runs
+   * the caller actually saw complete. Nested calls (eval cases, the
+   * fuzzy warm start) reuse the enclosing run's state and get the same
+   * deadline signal without a second abandonment mark.
+   */
+  private async withRunDeadline<T>(
+    options: OptimizeOptions,
+    run: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const existing = this.runContext.getStore()
+    const state = existing ?? freshRunState()
+    const execute = async (): Promise<T> => {
+      const timeoutMs = this.effectiveRunTimeoutMs()
+      const budget = deadline(options.signal, timeoutMs, PROMPT_OPTIMIZER_TIMEOUT_CODE)
+      let onAbort: (() => void) | undefined
+      const timedOut = new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          // Only our own deadline rejects the race; a user cancellation
+          // is the inner run's to observe and report in its own shape.
+          if (timeoutOf(budget.signal, PROMPT_OPTIMIZER_TIMEOUT_CODE) !== undefined) {
+            if (existing === undefined) state.abandoned = true
+            reject(new OptimizeError(
+              OptimizeErrorCode.TIMEOUT,
+              `prompt-optimizer: optimization timed out after ${timeoutMs}ms (whole run)`,
+            ))
+          }
+        }
+        budget.signal.addEventListener('abort', onAbort, { once: true })
+      })
+      try {
+        return await Promise.race([run(budget.signal), timedOut])
+      } finally {
+        if (onAbort !== undefined) budget.signal.removeEventListener('abort', onAbort)
+        const dispose = budget[Symbol.dispose]
+        if (typeof dispose === 'function') dispose.call(budget)
+      }
+    }
+    return existing !== undefined ? execute() : this.runContext.run(state, execute)
+  }
+
+  /**
+   * Prepare one instruction for the pipeline (batch 4): expand reference
+   * tokens when opted in, and fold clarification answers into the
+   * context. Returns the (possibly labelled) instruction, the options
+   * carrying the merged context, and the expansion report to attach to
+   * the result. Expanded content joins the context block, so it is
+   * fenced as pure data exactly like conversation context.
+   */
+  private prepareInstruction(
+    text: string,
+    options: OptimizeOptions,
+  ): { text: string; options: OptimizeOptions; report?: ReferenceExpansion } {
+    const en = this.resolveMetaLanguage(text) === 'en'
+    const answers = clarifyAnswersBlock(options.clarifyAnswers, en)
+    const enabled = options.expandReferences ?? (options.isolated === true ? false : this.config.referenceExpansion === true)
+    if (!enabled || !hasReferenceToken(text)) {
+      if (answers.length === 0) return { text, options }
+      const context = [options.context, answers].filter((part) => part !== undefined && part.length > 0).join('\n\n')
+      return { text, options: { ...options, context } }
+    }
+    const report = expandReferences(text, {
+      roots: this.config.referenceRoots,
+      maxCount: this.config.referenceMaxCount,
+      fileMaxBytes: this.config.referenceFileMaxBytes,
+      totalMaxBytes: this.config.referenceTotalMaxBytes,
+      currentSession: options.context,
+      sessions: options.referenceSessions,
+      en,
+    })
+    // `@session:current` content IS options.context; keeping both copies
+    // would double its token cost inside the fence.
+    const currentExpanded = report.expanded.some((entry) => entry.kind === 'session' && entry.ref === 'current')
+    const context = [
+      ...(currentExpanded ? [] : [options.context]),
+      report.contextBlock,
+      answers,
+    ].filter((part) => part !== undefined && part.length > 0).join('\n\n')
+    return {
+      text: report.text,
+      options: { ...options, ...(context.length > 0 ? { context } : { context: undefined }) },
+      report,
+    }
+  }
+
+  /**
+   * Attach clarifying questions and the reference report to a finished
+   * result (batch 4). Questions are deterministic and non-blocking: the
+   * result already embodies the defaults each question names. Answers
+   * supplied with this call suppress new questions.
+   */
+  private attachBatch4(
+    result: OptimizeResult,
+    instruction: string,
+    options: OptimizeOptions,
+    report: ReferenceExpansion | undefined,
+  ): OptimizeResult {
+    const out: OptimizeResult = { ...result }
+    if (report !== undefined) {
+      out.references = {
+        expanded: report.expanded.map((entry) => ({ ...entry })),
+        rejected: report.rejected.map((entry) => ({ ...entry })),
+      }
+    }
+    const answered = (options.clarifyAnswers ?? []).some((answer) => answer.trim().length > 0)
+    const clarify = options.clarify ?? (options.isolated === true ? false : this.config.clarifyQuestions === true)
+    if (clarify && !answered) {
+      const questions = buildClarifyingQuestions(
+        instruction,
+        this.config.clarifyMaxQuestions,
+        this.resolveMetaLanguage(instruction) === 'en',
+      )
+      if (questions.length > 0) out.clarifyingQuestions = questions
+    }
+    return out
+  }
+
   /** The configured context-gathering bounds (messages / tokens). */
   contextConfig(): { maxMessages: number; maxTokens: number } {
     return { maxMessages: this.config.contextMaxMessages, maxTokens: this.config.contextMaxTokens }
@@ -751,13 +915,13 @@ export class PromptOptimizerService extends Service {
 
   /** Fire `optimize:start`; a throwing listener must never break the pipeline. */
   private emitStart(method: OptimizeMethod, input: string, profile?: SituationProfile, isolated = false): void {
-    if (isolated) return
+    if (isolated || this.runState.abandoned) return
     try {
       this.ctx.emit(PROMPT_OPTIMIZER_EVENTS.start, {
         method,
         input,
         ...(profile !== undefined ? { profile } : {}),
-        ...(this.currentLearning !== undefined ? { learning: this.currentLearning } : {}),
+        ...(this.runState.learning !== undefined ? { learning: this.runState.learning } : {}),
       })
     } catch (error) {
       // Log but don't break the pipeline
@@ -777,9 +941,9 @@ export class PromptOptimizerService extends Service {
    * describe and a zero-filled block would invent a span.
    */
   private routeSignal(sessionId: string | undefined): { route: ModelRoute; genAi: GenAiSignal } | undefined {
-    const route = this.runRoute
+    const route = this.runState.route
     if (route === undefined) return undefined
-    const usage = this.runUsage
+    const usage = this.runState.usage
     return {
       route: toModelRoute(route),
       genAi: {
@@ -813,13 +977,15 @@ export class PromptOptimizerService extends Service {
   ): void {
     // Evaluation isolation: no stats, no episode, no event, no persist —
     // measuring the pipeline must not move the numbers it reports on.
-    if (isolated) return
+    // An abandoned run (whole-run timeout already reported to the caller)
+    // likewise writes nothing when its late stream finally settles.
+    if (isolated || this.runState.abandoned) return
     this.stats.runs++
-    this.stats.lastRunCalls = this.runCallCount
-    this.stats.lastRunUsage = { ...this.runUsage }
+    this.stats.lastRunCalls = this.runState.callCount
+    this.stats.lastRunUsage = { ...this.runState.usage }
     // Per-run, like `lastRunUsage`: a run that called no model clears it, so
     // `/optimize --stats` can never show a model from an earlier run.
-    this.stats.lastRunRoute = this.runRoute === undefined ? null : toModelRoute(this.runRoute)
+    this.stats.lastRunRoute = this.runState.route === undefined ? null : toModelRoute(this.runState.route)
     if (result.optimized) {
       this.stats.success++
       if (result.outputTokens !== undefined) this.stats.lastOutputTokens = result.outputTokens
@@ -838,7 +1004,7 @@ export class PromptOptimizerService extends Service {
           result,
           durationMs,
           ...(signal ?? {}),
-          ...(this.currentLearning !== undefined ? { learning: this.currentLearning } : {}),
+          ...(this.runState.learning !== undefined ? { learning: this.runState.learning } : {}),
         },
       )
     } catch (error) {
@@ -878,17 +1044,17 @@ export class PromptOptimizerService extends Service {
           outputTokens: result.outputTokens ?? 0,
           inputTokens: this.stats.lastInputTokens,
           durationMs,
-          callCount: this.runCallCount,
+          callCount: this.runState.callCount,
           profile: this.config.optimizationProfile,
           localMode: this.config.localTemplate,
-          ...(this.currentLearning !== undefined
+          ...(this.runState.learning !== undefined
             ? {
-                bucketKey: this.currentLearning.bucket,
-                arm: this.currentLearning.arm,
-                propensity: this.currentLearning.propensity,
-                exploration: this.currentLearning.exploration,
-                warmup: this.currentLearning.warmup,
-                learningMode: this.currentLearning.mode,
+                bucketKey: this.runState.learning.bucket,
+                arm: this.runState.learning.arm,
+                propensity: this.runState.learning.propensity,
+                exploration: this.runState.learning.exploration,
+                warmup: this.runState.learning.warmup,
+                learningMode: this.runState.learning.mode,
               }
             : {}),
         }
@@ -914,24 +1080,24 @@ export class PromptOptimizerService extends Service {
    * "reported nothing" distinguishable.
    */
   private recordUsage(usage: TokenUsage | undefined): void {
-    if (usage === undefined) return
+    if (usage === undefined || this.runState.abandoned) return
     const input = usageCount(usage.inputTokens)
     const output = usageCount(usage.outputTokens)
     const cacheRead = usageCount(usage.cacheReadTokens)
     const cacheWrite = usageCount(usage.cacheWriteTokens)
     const reasoning = usageCount(usage.reasoningTokens)
-    if (this.evalMeter !== undefined) {
+    if (this.runState.evalMeter !== undefined) {
       // Eval usage lands on the run record, not the cumulative ledger.
-      this.evalMeter.inputTokens += input
-      this.evalMeter.outputTokens += output
-      this.evalMeter.cacheReadTokens += cacheRead
-      this.evalMeter.cacheWriteTokens += cacheWrite
-      this.runUsage.calls++
-      this.runUsage.inputTokens += input
-      this.runUsage.outputTokens += output
-      this.runUsage.cacheReadTokens += cacheRead
-      this.runUsage.cacheWriteTokens += cacheWrite
-      this.runUsage.reasoningTokens += reasoning
+      this.runState.evalMeter.inputTokens += input
+      this.runState.evalMeter.outputTokens += output
+      this.runState.evalMeter.cacheReadTokens += cacheRead
+      this.runState.evalMeter.cacheWriteTokens += cacheWrite
+      this.runState.usage.calls++
+      this.runState.usage.inputTokens += input
+      this.runState.usage.outputTokens += output
+      this.runState.usage.cacheReadTokens += cacheRead
+      this.runState.usage.cacheWriteTokens += cacheWrite
+      this.runState.usage.reasoningTokens += reasoning
       return
     }
     this.stats.usageCalls++
@@ -940,12 +1106,12 @@ export class PromptOptimizerService extends Service {
     this.stats.cacheReadTokens += cacheRead
     this.stats.cacheWriteTokens += cacheWrite
     this.stats.reasoningTokens += reasoning
-    this.runUsage.calls++
-    this.runUsage.inputTokens += input
-    this.runUsage.outputTokens += output
-    this.runUsage.cacheReadTokens += cacheRead
-    this.runUsage.cacheWriteTokens += cacheWrite
-    this.runUsage.reasoningTokens += reasoning
+    this.runState.usage.calls++
+    this.runState.usage.inputTokens += input
+    this.runState.usage.outputTokens += output
+    this.runState.usage.cacheReadTokens += cacheRead
+    this.runState.usage.cacheWriteTokens += cacheWrite
+    this.runState.usage.reasoningTokens += reasoning
   }
 
   /**
@@ -1077,7 +1243,17 @@ export class PromptOptimizerService extends Service {
    * call. The whole run's provider-reported usage is folded into the record
    * from the usage ledger, so "what did measuring cost" has an answer.
    */
-  async runEval(options: {
+  async runEval(options: Parameters<PromptOptimizerService['runEvalInner']>[0] = {}): Promise<{ run: EvalRun; comparison: EvalComparison }> {
+    // The eval meter lives in this run's attribution state, so a
+    // concurrent optimize during an eval can neither spend into the
+    // meter nor have its usage counted as evaluation cost.
+    const existing = this.runContext.getStore()
+    return existing !== undefined
+      ? this.runEvalInner(options)
+      : this.runContext.run(freshRunState(), () => this.runEvalInner(options))
+  }
+
+  private async runEvalInner(options: {
     all?: boolean
     label?: string
     mine?: boolean
@@ -1156,7 +1332,7 @@ export class PromptOptimizerService extends Service {
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
     }
-    this.evalMeter = meter
+    this.runState.evalMeter = meter
     const results: CaseResult[] = []
     try {
       for (const item of cases) {
@@ -1164,7 +1340,7 @@ export class PromptOptimizerService extends Service {
         results.push(await this.evalOneCase(item, route, judgeRoute, options.signal, localTemplate, selectCandidates))
       }
     } finally {
-      this.evalMeter = undefined
+      this.runState.evalMeter = undefined
     }
 
     const run = withUsage(
@@ -1217,7 +1393,7 @@ export class PromptOptimizerService extends Service {
     // rather than being silently evaluated in the wrong language.
     let candidate: string
     try {
-      if (this.evalMeter !== undefined) this.evalMeter.kind = 'optimizer'
+      if (this.runState.evalMeter !== undefined) this.runState.evalMeter.kind = 'optimizer'
       const result = await this.optimize(item.instruction, {
         ...(signal !== undefined ? { signal } : {}),
         // Isolation channel (P-B): no cache read/write, no episode/stats,
@@ -1350,7 +1526,7 @@ export class PromptOptimizerService extends Service {
       outputLanguage: this.config.outputLanguage,
     }
     try {
-      if (this.evalMeter !== undefined) this.evalMeter.kind = purpose
+      if (this.runState.evalMeter !== undefined) this.runState.evalMeter.kind = purpose
       const answer = await this.generateOnce(
         buildJudgeSystem(dimensions, lang, contract),
         judgeRoute,
@@ -1686,7 +1862,7 @@ export class PromptOptimizerService extends Service {
       seed: rawInput,
     })
     const signal = toLearningSignal(decision, mode, bucket)
-    this.currentLearning = signal
+    this.runState.learning = signal
 
     // Shadow never changes behaviour. Active only applies to the deterministic
     // 10% slice; a stable hash keeps the same input in/out of the slice so an
@@ -1763,14 +1939,22 @@ export class PromptOptimizerService extends Service {
    * the original instruction is returned with an explanation.
    */
   async optimize(rawInput: string, options: OptimizeOptions = {}): Promise<OptimizeResult> {
+    const prepared = this.prepareInstruction(rawInput, options)
+    const result = await this.withRunDeadline(prepared.options, (signal) =>
+      this.optimizeInner(prepared.text, { ...prepared.options, signal }, (prepared.report?.expanded.length ?? 0) > 0))
+    return this.attachBatch4(result, rawInput, options, prepared.report)
+  }
+
+  /** The optimization pipeline proper; see {@link optimize} for the wrapper. */
+  private async optimizeInner(rawInput: string, options: OptimizeOptions = {}, referencesExpanded = false): Promise<OptimizeResult> {
     // A new run invalidates the previous selection report immediately: a cache
     // hit or a local render does no selection, and leaving the old summary in
     // place would attribute one run's decision to another.
     this.lastSelection = undefined
     // Same reasoning for the run's model identity (1.13.0): a run that never
     // reaches the model must not inherit the previous run's route.
-    this.runRoute = undefined
-    this.currentLearning = undefined
+    this.runState.route = undefined
+    this.runState.learning = undefined
     this.reportProgress(options, 'analyzing')
     try {
       assertInput(rawInput)
@@ -1798,7 +1982,8 @@ export class PromptOptimizerService extends Service {
       this.config.outputStyle === 'sections' &&
       hasOptimizedSections(rawInput) &&
       !hasContext &&
-      !senseNeeds
+      !senseNeeds &&
+      !referencesExpanded
     ) {
       return {
         prompt: rawInput,
@@ -1821,7 +2006,9 @@ export class PromptOptimizerService extends Service {
     // 组合（单次调用同时产出精修正文＋附录）；仅 on/hybrid 的零调用直出在 dream
     // 下回落精修档，保证附录有机会生成。
     const localMode = options.localTemplate ?? (isolated ? 'off' : effective.localTemplate)
-    if (localMode !== 'off') {
+    // A local render never reads expanded references; direct-rendering
+    // would pretend the reference had been considered (batch 4).
+    if (localMode !== 'off' && !referencesExpanded) {
       const gate = localTemplateGate(rawInput, localMode as LocalTemplateMode, options.context)
       if (gate.ok && gate.subtype !== undefined) {
         const metaLanguage = this.resolveMetaLanguage(rawInput)
@@ -1899,8 +2086,8 @@ export class PromptOptimizerService extends Service {
       const hit = this.cache.get(cacheKey)
       if (hit !== undefined && !options.enrich) {
         this.stats.cached++
-        this.runCallCount = 0 // a cache hit makes zero model calls
-        this.runUsage = emptyUsage()
+        this.runState.callCount = 0 // a cache hit makes zero model calls
+        this.runState.usage = emptyUsage()
         this.emitCompleted('optimize', rawInput, hit.result, 0, options.sessionId, isolated)
         return cloneOptimizeResult(hit.result)
       }
@@ -1913,7 +2100,7 @@ export class PromptOptimizerService extends Service {
     if (this.config.cacheEnabled && !isolated && !options.enrich && cacheKey !== undefined && preResolvedRoute !== undefined) {
       const warm = this.fuzzyCandidate(input, options.cacheScope, options.context, preResolvedRoute)
       if (warm !== undefined) {
-        return this.iterate(warm.result.prompt, rawInput, {
+        return this.iterateInner(warm.result.prompt, rawInput, {
           signal: options.signal,
           temperature: options.temperature,
           maxTokens: options.maxTokens,
@@ -1969,7 +2156,7 @@ export class PromptOptimizerService extends Service {
     // The explicit selection path caches its own winner (the per-candidate
     // runs must not each write the shared entry); the single-candidate path
     // caches here as it always has.
-    if (selection === undefined && result.optimized && cacheKey !== undefined && preResolvedRoute !== undefined) {
+    if (selection === undefined && result.optimized && cacheKey !== undefined && preResolvedRoute !== undefined && !this.runState.abandoned) {
       this.cache.set(cacheKey, {
         result: cloneOptimizeResult(result),
         input,
@@ -2095,7 +2282,7 @@ export class PromptOptimizerService extends Service {
     })
     const summary = selectCandidatePure(candidates, scores, { minGain: this.config.selectMinGain })
     const result = (usable[summary.chosenIndex] ?? usable[0]!).result
-    if (options.isolated !== true) {
+    if (options.isolated !== true && !this.runState.abandoned) {
       this.stats.selectRuns++
       if (summary.reason === 'gain') this.stats.selectGains++
       this.stats.lastSelectCandidates = count
@@ -2105,7 +2292,7 @@ export class PromptOptimizerService extends Service {
       this.lastSelection = summary
     }
     const withSelection: OptimizeResult = { ...result, selection: summary }
-    if (withSelection.optimized && cacheKey !== undefined && options.isolated !== true) {
+    if (withSelection.optimized && cacheKey !== undefined && options.isolated !== true && !this.runState.abandoned) {
       this.cache.set(cacheKey, {
         result: cloneOptimizeResult(withSelection),
         input,
@@ -2125,9 +2312,17 @@ export class PromptOptimizerService extends Service {
    * previous result is returned unchanged with an explanation instead.
    */
   async iterate(lastOptimized: string, instruction: string, options: OptimizeOptions = {}): Promise<OptimizeResult> {
+    const prepared = this.prepareInstruction(instruction, options)
+    const result = await this.withRunDeadline(prepared.options, (signal) =>
+      this.iterateInner(lastOptimized, prepared.text, { ...prepared.options, signal }))
+    return this.attachBatch4(result, instruction, options, prepared.report)
+  }
+
+  /** The iteration pipeline proper; see {@link iterate} for the wrapper. */
+  private async iterateInner(lastOptimized: string, instruction: string, options: OptimizeOptions = {}): Promise<OptimizeResult> {
     // A run starts here too: clear the previous run's model identity (1.13.0).
-    this.runRoute = undefined
-    this.currentLearning = undefined
+    this.runState.route = undefined
+    this.runState.learning = undefined
     this.reportProgress(options, 'analyzing')
     try {
       assertInput(lastOptimized)
@@ -2179,8 +2374,8 @@ export class PromptOptimizerService extends Service {
       const hit = this.cache.get(cacheKey)
       if (hit !== undefined && !options.enrich) {
         this.stats.cached++
-        this.runCallCount = 0 // a cache hit makes zero model calls
-        this.runUsage = emptyUsage()
+        this.runState.callCount = 0 // a cache hit makes zero model calls
+        this.runState.usage = emptyUsage()
         this.emitCompleted('iterate', lastOptimized, hit.result, 0, options.sessionId, isolated)
         return cloneOptimizeResult(hit.result)
       }
@@ -2201,7 +2396,7 @@ export class PromptOptimizerService extends Service {
       { temperature: effectiveIter.temperature, profile: effectiveIter.profile },
       scanVariables(last, next),
     )
-    if (result.optimized && cacheKey !== undefined && preResolvedRoute !== undefined) {
+    if (result.optimized && cacheKey !== undefined && preResolvedRoute !== undefined && !this.runState.abandoned) {
       this.cache.set(cacheKey, {
         result: cloneOptimizeResult(result),
         input: `${last}\u0000${next}`,
@@ -2233,8 +2428,8 @@ export class PromptOptimizerService extends Service {
     requiredVariables: readonly string[] = [],
   ): Promise<OptimizeResult> {
     const resolvedRoute = route ?? this.resolveRoute()
-    this.runCallCount = 0
-    this.runUsage = emptyUsage()
+    this.runState.callCount = 0
+    this.runState.usage = emptyUsage()
     const baseTemperature = options.temperature ?? effectiveParams?.temperature ?? this.config.temperature
     const fast = (effectiveParams?.profile ?? this.config.optimizationProfile) === 'fast'
     // 首调预算（latency P0-1）：当输出长度软约束开启且调用方未显式覆盖时，把首
@@ -2596,7 +2791,56 @@ export class PromptOptimizerService extends Service {
     }
   }
 
+  /**
+   * One model call with bounded transient-error retry (batch 4 P2).
+   * Only provider-transient failures (429/5xx/network/overload) retry,
+   * after an abortable doubling backoff; auth, bad-request, timeout,
+   * max-tokens and user cancellation surface immediately. Every attempt
+   * is a real call: it increments the run's call count and usage, and
+   * the whole-run deadline bounds the total.
+   */
   private async generateOnce(
+    system: string,
+    route: ResolvedRoute,
+    signal: AbortSignal | undefined,
+    temperature: number,
+    maxTokens: number,
+    continueFrom?: string,
+    userText?: string,
+    metaLanguage: MetaLanguage = 'zh',
+  ): Promise<string> {
+    const maxRetries = this.config.transientRetries
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.generateOnceAttempt(system, route, signal, temperature, maxTokens, continueFrom, userText, metaLanguage)
+      } catch (error) {
+        if (attempt >= maxRetries || signal?.aborted === true || this.runState.abandoned
+          || !isTransientProviderError(error)) {
+          throw error
+        }
+        const delay = this.config.transientRetryDelayMs * 2 ** attempt
+        await this.sleepAbortable(delay, signal)
+      }
+    }
+  }
+
+  /** Backoff sleep that a cancellation signal interrupts immediately. */
+  private sleepAbortable(ms: number, signal: AbortSignal | undefined): Promise<void> {
+    if (ms <= 0) return Promise.resolve()
+    return new Promise<void>((resolveSleep, rejectSleep) => {
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort)
+        resolveSleep()
+      }, ms)
+      const onAbort = (): void => {
+        clearTimeout(timer)
+        rejectSleep(signal?.reason instanceof Error ? signal.reason : new Error('prompt-optimizer: aborted'))
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+
+  private async generateOnceAttempt(
     system: string,
     route: ResolvedRoute,
     signal: AbortSignal | undefined,
@@ -2614,18 +2858,18 @@ export class PromptOptimizerService extends Service {
     metaLanguage: MetaLanguage = 'zh',
   ): Promise<string> {
     const callStartedAt = Date.now()
-    this.runCallCount++
-    if (this.evalMeter !== undefined) {
-      this.evalMeter.calls.total++
-      this.evalMeter.calls[this.evalMeter.kind]++
+    this.runState.callCount++
+    if (this.runState.evalMeter !== undefined) {
+      this.runState.evalMeter.calls.total++
+      this.runState.evalMeter.calls[this.runState.evalMeter.kind]++
     }
     // The route this run is actually calling (1.13.0): captured here, at the
     // only place a model call happens, so every caller of `generateOnce`
     // (pipeline, refine, best-of-N, judge) reports the model it really used.
-    this.runRoute = route
+    this.runState.route = route
     // 输入侧 token 统计（1.4.6）：让每次调用的输入消耗可见——输出 token 低不代表
     // 总成本低，模板/情境/示例/上下文构成的 system 才是大头。
-    if (this.evalMeter === undefined) this.stats.lastInputTokens = this.estimateTextTokens(system)
+    if (this.runState.evalMeter === undefined && !this.runState.abandoned) this.stats.lastInputTokens = this.estimateTextTokens(system)
     const en = metaLanguage === 'en'
     const text = userText ?? (continueFrom !== undefined && continueFrom.length > 0
       ? (en
@@ -2740,7 +2984,7 @@ export class PromptOptimizerService extends Service {
       if (typeof dispose === 'function') dispose.call(budget)
       // Per-call timing breakdown (测量): record the single-call latency.
       const callMs = Date.now() - callStartedAt
-      if (this.evalMeter === undefined) {
+      if (this.runState.evalMeter === undefined && !this.runState.abandoned) {
         this.stats.lastCallMs = callMs
         this.stats.callCount++
         this.stats.totalCallMs += callMs

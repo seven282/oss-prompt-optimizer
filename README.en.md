@@ -145,6 +145,12 @@ takes effect. Then pick any entry point:
 - **Data fencing** — drafts, iteration instructions, context and judge texts are separated from
   system instructions by a deterministic fence; `$&` and slot literals survive verbatim and cannot
   forge a guardrail segment.
+- **Reference expansion (off by default)** — only with `referenceExpansion` on and a
+  `referenceRoots` allow-list do `@file:<relative-path>` / `@session:current` tokens expand;
+  traversal, symlink escapes, sensitive names, binary content and oversize are rejected and
+  reported, and content enters the data fence as pure data. Clarifying questions
+  (`clarifyQuestions`, off by default) ride along with the result, name their defaults, and never
+  block optimization. Boundaries: [docs/configuration.en.md](docs/configuration.en.md).
 - **Situation awareness** — the raw instruction plus conversation context becomes **role / task /
   goal** profiles injected into the meta-prompt; a dropped goal or constraint triggers an in-budget
   retry. The hook/command/tool pass the real session id for **per-session goal carry-over**
@@ -254,9 +260,9 @@ command (desktop real-device verification is still pending, P9).
 
 | Item | Actual behaviour |
 |---|---|
-| Reads | The current instruction; with `contextAware` on (default) the recent conversation (bounded by `contextMaxMessages` / `contextMaxTokens`) is injected into the meta-prompt; host feedback reads rating / category / has-note only, never note text. Eval mining is off by default; when enabled it searches every local session and sends matched snippets to the model |
+| Reads | The current instruction; with `referenceExpansion` on, files referenced by `@file` inside the allow-list (off by default, see the configuration doc); with `contextAware` on (default) the recent conversation (bounded by `contextMaxMessages` / `contextMaxTokens`) is injected into the meta-prompt; host feedback reads rating / category / has-note only, never note text. Eval mining is off by default; when enabled it searches every local session and sends matched snippets to the model |
 | Writes | Only `state.json` (default `$DSH_HOME/oss-prompt-optimizer/state.json`, else `~/.dsh/oss-prompt-optimizer/state.json`); set `persistState: false` and restart to stop. Uninstall does not delete it — remove it manually |
-| `state.json` contents | Stats and usage ledger, the last 200 episode metadata records (no instruction text), 20 events, the last 10 eval runs (including judge rationale text and labels, which may quote instruction fragments), and learning numbers. File permissions follow host / OS defaults; this plugin does not set 0600 |
+| `state.json` contents | Stats and usage ledger, the last 200 episode metadata records (no instruction text), 20 events, the last 10 eval runs (including judge rationale text and labels, which may quote instruction fragments), and learning numbers. Writes set the file to `0600` and its directory to `0700` (best-effort on Windows); reads have a size ceiling and an oversized file is ignored whole |
 | Network | This plugin has **no direct network code**, but the instruction and context are sent through the host `llm` service to the configured provider / model — "no direct network" does not mean data stays on this machine |
 | Process and trust boundary | Same Node process as the host, client half inside the host Web UI; no fine-grained permission declaration, installing means trusting this code. Lifecycle events broadcast the untruncated input and full result to same-process subscribers, with no off switch |
 | In-memory cache | On by default, 200 entries / 10 minutes, holding instruction, context and result plaintext in memory; turning it off stops use but does not clear entries — expiry or restart does |

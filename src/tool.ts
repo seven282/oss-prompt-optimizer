@@ -2,7 +2,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { probeCapabilities, type Capabilities } from './compat/capability.js'
 import type { Config } from './config.js'
-import { sessionCacheScope, sessionIdFromAgent } from './context.js'
+import { deriveSessionContext, sessionCacheScope, sessionIdFromAgent } from './context.js'
+import { hasCurrentSessionToken } from './references.js'
 import { OptimizeErrorCode } from './errors.js'
 import type { OptimizeResult, PromptOptimizerService } from './optimizer.js'
 
@@ -115,6 +116,39 @@ export function registerPromptOptimizeTool(
             retries: { type: 'integer', required: true },
             outputTokens: { type: 'integer' },
             local: { type: 'boolean' },
+            clarifyingQuestions: { type: 'array', items: { type: 'string' } },
+            references: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                expanded: {
+                  type: 'array',
+                  required: true,
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                      kind: { type: 'string', enum: ['file', 'session'], required: true },
+                      ref: { type: 'string', required: true },
+                      chars: { type: 'integer', required: true },
+                    },
+                  },
+                },
+                rejected: {
+                  type: 'array',
+                  required: true,
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                      kind: { type: 'string', enum: ['file', 'session'], required: true },
+                      ref: { type: 'string', required: true },
+                      reason: { type: 'string', required: true, enum: ['absolute-path', 'outside-roots', 'sensitive-name', 'not-found', 'not-a-file', 'binary', 'too-large', 'total-too-large', 'too-many', 'unknown-session', 'empty'] },
+                    },
+                  },
+                },
+              },
+            },
             sections: {
               type: 'array',
               items: {
@@ -135,13 +169,25 @@ export function registerPromptOptimizeTool(
           ...(value.outputTokens !== undefined ? { outputTokens: value.outputTokens } : {}),
           ...(value.sections !== undefined ? { sections: value.sections } : {}),
           ...(value.local !== undefined ? { local: value.local } : {}),
+          ...(value.clarifyingQuestions !== undefined ? { clarifyingQuestions: value.clarifyingQuestions } : {}),
+          ...(value.references !== undefined ? { references: value.references } : {}),
         }),
       },
-      timeoutMs: config.timeoutMs,
+      // The host tool budget must cover the whole run, not one call:
+      // the derived ceiling mirrors the service's runTimeoutMs default.
+      timeoutMs: (config.runTimeoutMs ?? 0) > 0 ? config.runTimeoutMs : config.timeoutMs * ((config.maxCalls ?? 4) + 2),
       isConcurrencySafe: () => true,
       async execute(args, exec) {
         const sessionId = sessionIdFromAgent(exec.agent)
+        // `@session:current` is an explicit opt-in: gather the current
+        // session context for it when reference expansion is enabled,
+        // even though the tool otherwise runs context-blind.
+        const instructionText = args.lastOptimized !== undefined ? (args.iterateInstruction ?? '') : args.instruction
+        const context = config.referenceExpansion === true && hasCurrentSessionToken(instructionText)
+          ? deriveSessionContext(exec.agent, { maxMessages: config.contextMaxMessages, maxTokens: config.contextMaxTokens })
+          : undefined
         const base = {
+          ...(context !== undefined ? { context } : {}),
           signal: exec.signal,
           cacheScope: sessionCacheScope(exec.agent, 'tool'),
           ...(sessionId !== undefined ? { sessionId } : {}),

@@ -32,3 +32,12 @@ export declare function assembleStream(assembler: StreamAssembler): string;
 export declare class MaxTokensErrorWithPartial extends MaxTokensError {
     constructor(partial: string, original: MaxTokensError);
 }
+/**
+ * Classify a provider failure as transient (batch 4 P2): worth one more
+ * attempt after a backoff. Shape-based like the timeout classifier —
+ * status, code (including the `detailCode` `finishToError` preserves),
+ * then message — because the host error type is not a typed surface.
+ * Our own errors (timeout, max-tokens, validation…) are never transient:
+ * retrying them here would double-spend against the pipeline's budgets.
+ */
+export declare function isTransientProviderError(error: unknown): boolean;

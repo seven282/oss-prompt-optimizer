@@ -98,7 +98,17 @@ const DEFAULT_CONFIG: Config = {
   feedbackScanLimit: 8,
   learning: 'off',
   learningExploreFloor: 0.1,
-  learningWarmupObservations: 50,
+    learningWarmupObservations: 50,
+  runTimeoutMs: 0,
+  transientRetries: 1,
+  transientRetryDelayMs: 1,
+  referenceExpansion: false,
+  referenceRoots: [],
+  referenceMaxCount: 8,
+  referenceFileMaxBytes: 32768,
+  referenceTotalMaxBytes: 65536,
+  clarifyQuestions: false,
+  clarifyMaxQuestions: 3,
 }
 
 /** Build a text-only chunk stream (delta-only, tolerated by BlockAssembler). */
@@ -420,9 +430,10 @@ describe('PromptOptimizerService.optimize', () => {
   })
 
   it('surfaces the stable LlmError code on a terminal error finish', async () => {
-    const state = makeCtx([
-      textStream('', { type: 'finish', reason: { kind: 'error', failure: { message: 'provider exploded', code: 'RATE_LIMIT' } } }),
-    ])
+    // RATE_LIMIT is transient: one retry (default) happens first, then
+    // the stable code surfaces from the second failure.
+    const rateLimited = () => textStream('', { type: 'finish', reason: { kind: 'error', failure: { message: 'provider exploded', code: 'RATE_LIMIT' } } })
+    const state = makeCtx([rateLimited(), rateLimited()])
     const service = makeService(state)
     const error = await service.optimize('x').then(() => null, (e: Error & { detailCode?: string }) => e)
     expect(error).toBeInstanceOf(Error)

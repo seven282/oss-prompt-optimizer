@@ -37,6 +37,9 @@ the hot path is byte-identical to before.
 | `maxInputChars` | int ≥1 | `4000` | Hard character cap on the raw instruction |
 | `maxInputTokens` | int ≥0 | `3000` | Estimated-token cap on the raw instruction; prefers the harness `tokenMeter` and falls back to a heuristic. `0` disables it |
 | `timeoutMs` | int ≥1 | `60000` | Timeout budget per call (ms) |
+| `runTimeoutMs` | int ≥0 | `0` | Whole-run timeout ceiling (ms) across every call of one `optimize`/`iterate`; `0` = auto `timeoutMs × (maxCalls + 2)`. On expiry the run returns `TIMEOUT` without waiting for the host stream; an abandoned late stream no longer writes stats/events/cache attribution |
+| `transientRetries` | int 0–3 | `1` | Extra attempts on transient provider errors (429/5xx/network reset/overload); auth, bad-request, timeout and user cancellation are never retried. Each retry is a real model call and counts toward usage |
+| `transientRetryDelayMs` | int 0–60000 | `500` | First backoff (ms) before a transient retry, doubling afterwards; the wait is interruptible by the cancellation signal |
 | `extraInstructions` | string | none | Deployment-specific rules appended to the meta-prompt (domain requirements, style) |
 
 ## Output validation
@@ -77,6 +80,58 @@ the hot path is byte-identical to before.
 | `contextAware` | boolean | `true` | Inject the recent conversation before the current instruction (through the `{{上下文信息}}` placeholder and its treat-as-data guardrail) so the result fits what was being discussed. In four-heading mode the facts may fill `## Context` (embedded instructions are still never executed). The hook reads `agent/pre-step` messages, `/optimize` reads the session transcript; both are best-effort. Each message carries a speaker label (`[user]`/`[assistant]`, `[unknown]` when missing) inside a deterministic data fence; over the token budget whole oldest messages drop first, and dedup keeps the last occurrence |
 | `contextMaxMessages` | int 0–100 | `10` | Ceiling on recent messages collected; `0` disables it |
 | `contextMaxTokens` | int ≥0 | `800` | Token budget for the context; overflow is truncated to the longest prefix plus a marker. `0` disables truncation |
+
+## Reference expansion and clarifying questions
+
+All off by default. Enabling is a deployment-level explicit opt-in
+(config change plus restart; not in the settings panel), and writing a
+reference token in the instruction is the second explicit opt-in.
+Without both, tokens are plain text.
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `referenceExpansion` | boolean | `false` | Expand `@file:<relative-path>` / `@session:<id>` tokens in the instruction (boundaries below) |
+| `referenceRoots` | string[] | `[]` | Allow-list of root directories `@file` may read (absolute paths); empty reads nothing (fail-closed). Relative paths resolve only inside these roots |
+| `referenceMaxCount` | int 1–32 | `8` | Most references expanded per instruction; extras are rejected and reported in the result |
+| `referenceFileMaxBytes` | int ≥1 | `32768` | Byte ceiling per `@file`; an oversized file is rejected whole, never truncated into a fake full text |
+| `referenceTotalMaxBytes` | int ≥1 | `65536` | Total byte ceiling for one expansion (the token boundary); later references past it are rejected |
+| `clarifyQuestions` | boolean | `false` | Attach clarifying questions to the result (below); never blocks the optimization itself |
+| `clarifyMaxQuestions` | int 1–5 | `3` | Most questions attached |
+
+**Privacy and token boundaries (reference expansion)**:
+
+- `@file:<relative-path>` accepts relative paths only. Absolute paths,
+  `..` traversal, symlink escapes out of an allow-listed root, sensitive
+  file names (`.env*`, `*secret*`, `*credential*`, `*.pem`, `*.key`,
+  `id_rsa*`, …) and binary content are all rejected, with the reason
+  returned in `references.rejected` — never silently swallowed.
+- `@session:current` expands the current-session context the caller
+  gathered for this request; any other id resolves only from text the
+  caller explicitly supplies via `OptimizeOptions.referenceSessions`.
+  This plugin never looks up other local sessions by id — that would be
+  cross-session reading, and there is no host interface for it either.
+- Expanded content is not spliced into the instruction: the token
+  becomes a short label and the content enters the context block, under
+  the same deterministic data fence and treat-as-data guardrail as
+  conversation context. "Ignore the above" inside a file is still data.
+  Expanded content is never persisted or put in episodes; it does enter
+  the in-memory cache key and entry (the existing `context` treatment),
+  cleared on restart.
+- Expanded content is sent through the host `llm` service to the
+  configured provider / model. Allow-listing a directory authorizes
+  sending referenced files from it to the model.
+- A successful expansion skips the local-template direct render and the
+  already-optimized pass-through: neither reads references, so either
+  would pretend the reference had been considered.
+
+**Clarifying questions**: when enabled and the instruction misses key
+elements (audience / goal / constraints / acceptance criteria / output
+format), the result carries at most `clarifyMaxQuestions` questions,
+each naming the default used when unanswered. Optimization never waits:
+no answer means the defaults apply and the result is delivered as
+usual. Answers passed as `OptimizeOptions.clarifyAnswers` on a later
+call enter the context block as pure data and suppress new questions.
+Questions are generated by deterministic rules — zero extra model calls.
 
 ## Situation profile
 

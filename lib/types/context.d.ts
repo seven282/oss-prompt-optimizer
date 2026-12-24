@@ -82,3 +82,16 @@ export declare function gatherConversationContext(messages: readonly ContextMess
  * is what makes the four-section result actually reflect the conversation.
  */
 export declare function buildContextBlock(context: string, metaLanguage: 'zh' | 'en', outputStyle?: 'sections' | 'plain' | 'role-task-goal'): string;
+/**
+ * Best-effort current-session context from an agent's live session
+ * (batch 4): duck-types `agent.session.deriveMessages()`, drops the
+ * last message (the current command/turn record itself), and gathers
+ * the rest under the given bounds. Any missing method or error yields
+ * `undefined` — context is never a reason to fail a run. Shared by the
+ * command and tool layers so `@session:current` means the same thing
+ * on every surface.
+ */
+export declare function deriveSessionContext(agent: unknown, bounds: {
+    maxMessages: number;
+    maxTokens: number;
+}, en?: boolean): string | undefined;

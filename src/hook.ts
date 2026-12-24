@@ -4,6 +4,7 @@ import { probeCapabilities, PROMPT_OPTIMIZER_MESSAGE_SOURCE, type Capabilities }
 import type { Config } from './config.js'
 import { contextMessageRole, contextMessageText, gatherConversationContext, sessionCacheScope, sessionIdFromAgent } from './context.js'
 import { detectLanguage } from './meta.js'
+import { hasCurrentSessionToken } from './references.js'
 import { OptimizeError, OptimizeErrorCode } from './errors.js'
 import type { PromptOptimizerService } from './optimizer.js'
 
@@ -141,7 +142,11 @@ export function registerAutoOptimizeHook(
         const instruction = (allMode ? text : text.slice(prefix.length)).trim()
         // Context-aware mode: the messages before this one are the
         // conversation context; the instruction itself is excluded.
-        const context = config.contextAware
+        // An explicit `@session:current` token gathers even when the
+        // ambient context switch is off (batch 4 opt-in).
+        const wantContext = config.contextAware
+          || (config.referenceExpansion === true && hasCurrentSessionToken(instruction))
+        const context = wantContext
           ? gatherConversationContext(
               payload.messages.slice(0, index).map((prior) => ({
                 content: prior.content,

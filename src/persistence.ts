@@ -16,7 +16,7 @@
 
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import type { CroppedEpisode, Episode } from './episode.js'
 import type { StatusEvent } from './status.js'
 import type { OptimizeStats } from './optimizer.js'
@@ -37,6 +37,12 @@ export const PERSIST_MAX_EVENTS = 20
  * would be a bad trade.
  */
 export const PERSIST_MAX_EVAL_RUNS = 10
+/**
+ * Byte ceiling for the state file on load (batch 4 P2). The writer caps
+ * every array it stores, so a file past this size is foreign or corrupt;
+ * it is ignored whole instead of being read into memory unbounded.
+ */
+export const PERSIST_MAX_BYTES = 4 * 1024 * 1024
 
 /** Full persisted state document. */
 export interface PersistData {
@@ -64,6 +70,7 @@ export function serializeState(data: PersistData): string {
 
 /** Parse a state document; returns null for missing/corrupt/mismatched data. */
 export function parseState(text: string): PersistData | null {
+  if (text.length > PERSIST_MAX_BYTES) return null
   try {
     const raw = JSON.parse(text) as Partial<PersistData>
     if (!raw || typeof raw !== 'object') return null
@@ -71,17 +78,24 @@ export function parseState(text: string): PersistData | null {
     if (!raw.stats || typeof raw.stats !== 'object') return null
     if (!Array.isArray(raw.episodes)) return null
     if (!Array.isArray(raw.events)) return null
+    // Strip prototype-polluting keys before the caller Object.assigns
+    // stats onto its live counters, and crop every array to the writer's
+    // caps: a hand-edited or foreign file must not load unbounded state.
+    const stats: Record<string, unknown> = { ...(raw.stats as unknown as Record<string, unknown>) }
+    Reflect.deleteProperty(stats, '__proto__')
+    Reflect.deleteProperty(stats, 'constructor')
+    Reflect.deleteProperty(stats, 'prototype')
     return {
       version: PERSIST_VERSION,
       updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
-      stats: raw.stats as OptimizeStats,
-      episodes: raw.episodes as CroppedEpisode[],
-      events: raw.events as StatusEvent[],
+      stats: stats as unknown as OptimizeStats,
+      episodes: (raw.episodes as CroppedEpisode[]).slice(-PERSIST_MAX_EPISODES),
+      events: (raw.events as StatusEvent[]).slice(-PERSIST_MAX_EVENTS),
       // Additive field: a file written before the evaluation harness simply
       // lacks it. Entries that are not objects are dropped rather than trusted
       // (loading is documented as best-effort, so repair, never throw).
       evalRuns: Array.isArray(raw.evalRuns)
-        ? (raw.evalRuns.filter((run): run is EvalRun => run !== null && typeof run === 'object') as EvalRun[])
+        ? (raw.evalRuns.filter((run): run is EvalRun => run !== null && typeof run === 'object') as EvalRun[]).slice(-PERSIST_MAX_EVAL_RUNS)
         : [],
       evalBaseline: raw.evalBaseline !== null && typeof raw.evalBaseline === 'object'
         ? (raw.evalBaseline as EvalRun)
@@ -119,6 +133,7 @@ export class FilePersistence {
   loadSync(): PersistData | null {
     try {
       if (!existsSync(this.filePath)) return null
+      if (statSync(this.filePath).size > PERSIST_MAX_BYTES) return null
       const text = readFileSync(this.filePath, 'utf8')
       return parseState(text)
     } catch {
@@ -129,10 +144,20 @@ export class FilePersistence {
   /** Write atomically (tmp file + rename) so a crash never leaves a half file. */
   save(data: PersistData): boolean {
     try {
-      mkdirSync(dirname(this.filePath), { recursive: true })
+      const createdDir = mkdirSync(dirname(this.filePath), { recursive: true, mode: 0o700 })
+      // Tighten only a directory this save created; a pre-existing shared
+      // directory (custom stateFile) keeps the mode its owner chose.
+      if (createdDir !== undefined) {
+        try { chmodSync(createdDir, 0o700) } catch { /* mode unsupported here */ }
+      }
       const tmp = `${this.filePath}.tmp`
-      writeFileSync(tmp, serializeState(data), 'utf8')
+      writeFileSync(tmp, serializeState(data), { encoding: 'utf8', mode: 0o600 })
+      // A pre-existing tmp file keeps its old mode through writeFileSync,
+      // so tighten explicitly before the rename publishes it. Best-effort:
+      // Windows has no POSIX modes and must not fail the save over it.
+      try { chmodSync(tmp, 0o600) } catch { /* mode unsupported here */ }
       renameSync(tmp, this.filePath)
+      try { chmodSync(this.filePath, 0o600) } catch { /* mode unsupported here */ }
       return true
     } catch (err) {
       console.warn('prompt-optimizer: state persistence failed', err)
