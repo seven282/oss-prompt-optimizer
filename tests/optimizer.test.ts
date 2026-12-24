@@ -1017,9 +1017,31 @@ describe('PromptOptimizerService.iterate', () => {
     expect(result.retries).toBe(0)
     // The iteration context reaches the model as the system prompt.
     const system = state.streamCalls[0].system
-    expect(system).toContain('上一次优化得到的提示词')
+    expect(system).toContain('按新要求修订上一次的提示词')
     expect(system).toContain(LAST)
     expect(system).toContain('改成英文')
+  })
+
+  it('retries with a variable diagnosis when the output drops a draft variable (P-C)', async () => {
+    const withVar = FOUR_SECTIONS.replace('面向中小企业，预算有限。', '面向 {{客户名}}，预算有限，金额 {{金额}}。')
+    const state = makeCtx([textStream(FOUR_SECTIONS), textStream(withVar)])
+    const service = makeService(state)
+    const result = await service.optimize('给 {{客户名}} 写 PRD，金额 {{金额}}', { signal: new AbortController().signal })
+    expect(result.optimized).toBe(true)
+    expect(result.prompt).toBe(withVar)
+    expect(result.retries).toBe(1)
+    expect(state.streamCalls[0].system).toContain('变量保真')
+    expect(state.streamCalls[1].system).toContain('丢失或改名了草稿变量')
+    expect(state.streamCalls[1].system).toContain('{{客户名}}')
+  })
+
+  it('English runs send an English user turn (P-C leak fix)', async () => {
+    const state = makeCtx([textStream(FOUR_SECTIONS)])
+    const service = makeService(state, { ...DEFAULT_CONFIG, metaPromptLanguage: 'auto' })
+    await service.optimize('Write a product requirements document', { signal: new AbortController().signal })
+    const userText = JSON.stringify(state.streamCalls[0].messages)
+    expect(userText).toContain('output only the optimized prompt')
+    expect(userText).not.toContain('请严格按上述要求')
   })
 
   it('keeps the previous result when the iteration falls back', async () => {

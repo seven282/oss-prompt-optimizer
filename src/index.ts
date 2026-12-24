@@ -14,7 +14,7 @@ export const inject = ['llm']
 
 export { Config, LIVE_CONFIG_KEYS } from './config.js'
 export type { Config as ConfigType, PromptExample } from './config.js'
-export { BUILTIN_EXAMPLE_INPUTS, EVAL_CONTAMINATION_SOURCES, EXAMPLE_CONTAINMENT_THRESHOLD, SCENE_REFERENCE_TEXTS, buildIteratePrompt, buildOptimizePrompt, detectLanguage, detectTaskType, META_ITERATE, META_ITERATE_EN, META_PROMPT } from './meta.js'
+export { BUILTIN_EXAMPLE_INPUTS, EVAL_CONTAMINATION_SOURCES, EXAMPLE_CONTAINMENT_THRESHOLD, SCENE_REFERENCE_TEXTS, buildIteratePrompt, buildOptimizePrompt, detectLanguage, detectTaskType, isJapanese, META_ITERATE, META_ITERATE_EN, META_PROMPT } from './meta.js'
 export type { MetaLanguage, TaskType } from './meta.js'
 import { OptimizeErrorCode as OptimizeErrorCodeValue } from './errors.js'
 export { OptimizeError, OPTIMIZE_ERROR_TEXT, OPTIMIZE_ERROR_GUIDE, INCOMPLETE_SECTIONS_MESSAGE, metaContentMessage, plainHeadingsMessage, thinOutputMessage, thinSectionsMessage } from './errors.js'
@@ -40,7 +40,8 @@ export type { SemanticScorer } from './cache.js'
 export { adviseFromRuns, formatMetaAdvice } from './metaopt.js'
 export type { MetaAdvice, MetaAdviceReport } from './metaopt.js'
 export { renderOptimizeResult } from './tool.js'
-export { AUTO_OPTIMIZE_NOTE, isTriggered, messageText, optimizedMessage, registerAutoOptimizeHook } from './hook.js'
+export { AUTO_OPTIMIZE_NOTE, AUTO_OPTIMIZE_NOTE_EN, isTriggered, messageText, optimizedMessage, registerAutoOptimizeHook } from './hook.js'
+export { missingVariables, scanVariables, variableBlock, variableDiagnosis } from './variables.js'
 // 1.8.2 (方案 D) 兼容层：能力探测结果可供宿主状态页/命令展示，也让发布前的
 // preflight 能在真实环境里断言"哪些功能处于降级"。
 export { describeDegradations, formatCompatReport, probeCapabilities } from './compat/index.js'

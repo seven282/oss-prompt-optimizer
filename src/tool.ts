@@ -11,6 +11,11 @@ const PROMPT_OPTIMIZE_DESCRIPTION =
   'Optimize a raw instruction into a professional, ready-to-execute prompt. Returns the optimized prompt text. ' +
   'To iterate on an already optimized prompt, pass it as `lastOptimized` together with the new requirement as `iterateInstruction`.'
 
+/** Chinese twin, used when `metaPromptLanguage` is pinned to 中文. */
+const PROMPT_OPTIMIZE_DESCRIPTION_ZH =
+  '把原始指令优化为可直接执行的专业提示词，返回优化后的提示词文本。' +
+  '要在已优化提示词上迭代时，把它放在 `lastOptimized`，新要求放在 `iterateInstruction`。'
+
 /** Render the canonical value to model-facing text (pure, replay-safe). */
 export function renderOptimizeResult(value: OptimizeResult): ContentBlock[] {
   if (value.optimized) {
@@ -33,11 +38,13 @@ export function renderOptimizeResult(value: OptimizeResult): ContentBlock[] {
  * `systemPrompt` alone: if the host drops either service, only that half
  * disappears instead of both.
  */
-export function registerPromptOptimizeGuidance(ctx: Context): void {
+export function registerPromptOptimizeGuidance(ctx: Context, metaLanguage: 'zh' | 'en' = 'en'): void {
   ctx.systemPrompt.section({
     name: 'tool:prompt_optimize',
     order: 112,
-    text: 'Use the prompt_optimize tool to turn a raw instruction into a professional optimized prompt. Pass the raw instruction as `instruction`; temperature and maxTokens are optional per-call overrides.',
+    text: metaLanguage === 'zh'
+      ? '使用 prompt_optimize 工具把原始指令优化为专业提示词。原始指令放在 `instruction`；temperature 与 maxTokens 为可选的单次调用覆盖。'
+      : 'Use the prompt_optimize tool to turn a raw instruction into a professional optimized prompt. Pass the raw instruction as `instruction`; temperature and maxTokens are optional per-call overrides.',
   })
 }
 
@@ -67,7 +74,7 @@ export function registerPromptOptimizeTool(
   ctx.tools.register(
     defineTool({
       name: 'prompt_optimize',
-      description: PROMPT_OPTIMIZE_DESCRIPTION,
+      description: config.metaPromptLanguage === '中文' ? PROMPT_OPTIMIZE_DESCRIPTION_ZH : PROMPT_OPTIMIZE_DESCRIPTION,
       parameters: {
         instruction: {
           type: 'string',

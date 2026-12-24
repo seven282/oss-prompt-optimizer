@@ -13,6 +13,8 @@ export declare function messageText(message: UserMessage): string;
 export declare function isTriggered(text: string, prefix: string): boolean;
 /** Short note prefixed to the replacement so the model knows the text was optimized. */
 export declare const AUTO_OPTIMIZE_NOTE = "\uFF08\u539F\u59CB\u6307\u4EE4\u5DF2\u7531 prompt-optimizer \u81EA\u52A8\u4F18\u5316\u4E3A\u4EE5\u4E0B\u63D0\u793A\u8BCD\uFF0C\u8BF7\u6309\u6B64\u6267\u884C\uFF09";
+/** English twin of {@link AUTO_OPTIMIZE_NOTE} (role-document language en). */
+export declare const AUTO_OPTIMIZE_NOTE_EN = "(The raw instruction was auto-optimized by prompt-optimizer into the prompt below; follow it.)";
 /**
  * Whether a message is this plugin's own replacement, in any of the shapes a
  * host may hand back: the current source kind, the legacy plugin attribution,
@@ -32,7 +34,7 @@ export declare function isPromptOptimizerMessage(message: UserMessage, text: str
  * the export degrades the auto-optimize hook rather than breaking the process.
  * Passing a capability set explicitly lets callers reuse one probe result.
  */
-export declare function optimizedMessage(optimized: string, includeOriginal?: boolean, original?: string, capabilities?: Capabilities): UserMessage;
+export declare function optimizedMessage(optimized: string, includeOriginal?: boolean, original?: string, capabilities?: Capabilities, en?: boolean): UserMessage;
 /**
  * Register the auto-optimize hook: an `agent/pre-step` waterfall listener that
  * replaces the first eligible user message with the optimized prompt before it

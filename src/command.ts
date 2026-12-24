@@ -43,6 +43,7 @@ function sessionContext(
       {
         maxMessages: bounds.maxMessages,
         maxTokens: bounds.maxTokens,
+        en: service.getMetaPromptLanguage?.() === 'en',
       },
     )
   } catch {

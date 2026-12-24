@@ -105,7 +105,20 @@ the hot path is byte-identical to before.
 | `examples` | array | built-in fallback | few-shot `[{input, output}]` pairs injected into the meta-prompt (`sections` mode only). When unset, one built-in pair is chosen from the task type and the role document's language (code/writing/analysis/ops, four pairs per language, `other` falls back to writing; a subcategory hit wins — `code-bugfix` gets a root-cause → minimal-fix → regression example). An explicit value overrides the built-ins |
 | `builtinExamples` | boolean | `true` | Whether to inject built-in examples when `examples` is unset; `false` turns them off entirely (saves ~200 input tokens per call on short instructions) |
 | `templateId` | string | `'default'` | Role-document template set id (only the built-in `'default'` exists; an unknown id throws at load) |
-| `metaPromptTemplate` | object | none | Custom role-document skeletons (individual fields optional, missing languages fall back). Each skeleton must keep its data placeholder(s), the `{{输出结构}}`/`{{自查}}` blocks and the treat-as-data guardrail; a violation throws at load. Put the shape rule in the `{{形态规则}}` slot (mutually exclusive per `outputStyle`); legacy skeletons without it still load — a known plain-style line is replaced, otherwise the rule is prepended — but please migrate to `{{形态规则}}` instead of hard-coding a no-headings line |
+| `metaPromptTemplate` | object | none | Custom role-document skeletons (individual fields optional, missing languages fall back). Each skeleton must keep its data placeholder(s), the `{{输出结构}}`/`{{自查}}` blocks and the treat-as-data guardrail; a violation throws at load. Put the shape rule in the `{{形态规则}}` slot (mutually exclusive per `outputStyle`); legacy skeletons without it still load — a known plain-style line is replaced, otherwise the rule is prepended — but please migrate to `{{形态规则}}` instead of hard-coding a no-headings line. The variable-fidelity rule uses the `{{变量保真}}` slot; legacy skeletons without it get the rule inserted before the data placeholder when the draft declares `{{variables}}` |
+
+**Variable fidelity and unknowns**: `{{variables}}` in the draft (plugin slot names excluded)
+are scanned deterministically, the meta-prompt demands verbatim preservation, and the output is
+checked in code — a dropped or renamed variable retries with a diagnosis (error code
+`VARIABLES_MISSING`); iteration unions the previous result's and the instruction's variables.
+The skeleton's top principles are moderate optimization and fidelity: stated constraints are
+never weakened; unknowns are defaults-first — method, structure, length and quality bar are
+filled with defaults labeled "Assumption: …", an unstated audience becomes an explicit general
+audience, and only factual key inputs with no usable default become "To be supplied: …"
+placeholders paired with the default handling. No facts, numbers, or stated stack are invented.
+An element checklist (role / task step chain / context / format) is verified item by item, gaps
+filled with defaults rather than left blank. Japanese instructions (kana ≥10%) use the English role
+document, with an explicit rule retaining Japanese output.
 
 ## Model routing
 

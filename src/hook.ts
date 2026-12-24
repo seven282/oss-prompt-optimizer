@@ -3,6 +3,7 @@ import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { probeCapabilities, PROMPT_OPTIMIZER_MESSAGE_SOURCE, type Capabilities } from './compat/capability.js'
 import type { Config } from './config.js'
 import { contextMessageRole, contextMessageText, gatherConversationContext, sessionCacheScope, sessionIdFromAgent } from './context.js'
+import { detectLanguage } from './meta.js'
 import { OptimizeError, OptimizeErrorCode } from './errors.js'
 import type { PromptOptimizerService } from './optimizer.js'
 
@@ -23,6 +24,9 @@ export function isTriggered(text: string, prefix: string): boolean {
 /** Short note prefixed to the replacement so the model knows the text was optimized. */
 export const AUTO_OPTIMIZE_NOTE = '（原始指令已由 prompt-optimizer 自动优化为以下提示词，请按此执行）'
 
+/** English twin of {@link AUTO_OPTIMIZE_NOTE} (role-document language en). */
+export const AUTO_OPTIMIZE_NOTE_EN = '(The raw instruction was auto-optimized by prompt-optimizer into the prompt below; follow it.)'
+
 /**
  * Whether a message is this plugin's own replacement, in any of the shapes a
  * host may hand back: the current source kind, the legacy plugin attribution,
@@ -35,7 +39,7 @@ export function isPromptOptimizerMessage(message: UserMessage, text: string): bo
   const source = (message as { source?: { kind?: unknown; plugin?: unknown } }).source
   if (source?.kind === 'prompt-optimizer') return true
   if (source?.kind === 'plugin' && source.plugin === 'prompt-optimizer') return true
-  return text.startsWith(AUTO_OPTIMIZE_NOTE)
+  return text.startsWith(AUTO_OPTIMIZE_NOTE) || text.startsWith(AUTO_OPTIMIZE_NOTE_EN)
 }
 
 /**
@@ -53,6 +57,7 @@ export function optimizedMessage(
   includeOriginal = false,
   original = '',
   capabilities: Capabilities = probeCapabilities(),
+  en = false,
 ): UserMessage {
   const createUserMessage = capabilities.createUserMessage
   if (createUserMessage === null) {
@@ -62,10 +67,12 @@ export function optimizedMessage(
     )
   }
   const body = includeOriginal && original.length > 0
-    ? `原始指令：\n${original}\n\n优化后提示词：\n${optimized}`
+    ? (en
+        ? `Raw instruction:\n${original}\n\nOptimized prompt:\n${optimized}`
+        : `原始指令：\n${original}\n\n优化后提示词：\n${optimized}`)
     : optimized
   return createUserMessage({
-    content: [{ type: 'text', text: `${AUTO_OPTIMIZE_NOTE}\n\n${body}` }],
+    content: [{ type: 'text', text: `${en ? AUTO_OPTIMIZE_NOTE_EN : AUTO_OPTIMIZE_NOTE}\n\n${body}` }],
     source: PROMPT_OPTIMIZER_MESSAGE_SOURCE,
   })
 }
@@ -143,6 +150,7 @@ export function registerAutoOptimizeHook(
               {
                 maxMessages: config.contextMaxMessages,
                 maxTokens: config.contextMaxTokens,
+                en: (service.resolveMetaLanguage?.(instruction) ?? detectLanguage(instruction)) === 'en',
               },
             )
           : ''
@@ -158,7 +166,7 @@ export function registerAutoOptimizeHook(
             ...(context.length > 0 ? { context } : {}),
           })
           if (result.optimized) {
-            nextMessages.push(optimizedMessage(result.prompt, config.hookIncludeOriginal, instruction, capabilities))
+            nextMessages.push(optimizedMessage(result.prompt, config.hookIncludeOriginal, instruction, capabilities, (service.resolveMetaLanguage?.(instruction) ?? detectLanguage(instruction)) === 'en'))
             replaced = true
             continue
           }

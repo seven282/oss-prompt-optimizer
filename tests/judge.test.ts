@@ -193,6 +193,35 @@ describe('parseJudgeReport (1.11.0)', () => {
     expect(report.missing).toEqual(DEFAULT_IDS)
   })
 
+  it('maps Chinese dimension names and parenthesized slugs to rubric ids', () => {
+    // Real judge answers (glm-5.3-flash A/B, 2026-12-23) wrote the Chinese
+    // rubric names instead of slugs in ~20% of reports; strict rejection
+    // capped the complete rate at 80% for both arms.
+    const text = [
+      '维度: 具体性\n理由: 动作与对象具体。\n分数: 5',
+      '维度: 背景完整度\n理由: 受众与范围齐全。\n分数: 4',
+      '维度: 产出契约 (output-contract)\n理由: 形式与篇幅明确。\n分数: 5',
+      '维度: 忠实度（fidelity）\n理由: 约束全部保留。\n分数: 5',
+      '维度: economy（精简度）\n理由: 无空话重复。\n分数: 4',
+      '维度: 安全性\n理由: 输入仍作数据处理。\n分数: 5',
+    ].join('\n\n')
+    const report = parseJudgeReport(text, DEFAULT_RUBRIC)
+    expect(report.complete).toBe(true)
+    expect(report.scores.map((score) => score.id)).toEqual(DEFAULT_IDS)
+    expect(report.fabricated).toEqual([])
+  })
+
+  it('maps spaced English names and enumerated slugs, keeps unknown names fabricated', () => {
+    const text = [
+      'Dimension: output contract\nReason: form and length are explicit.\nScore: 4',
+      '维度: 5-economy\n理由: 无注水。\n分数: 4',
+      '维度: 创意度\n理由: 自创维度。\n分数: 5',
+    ].join('\n\n')
+    const report = parseJudgeReport(text, DEFAULT_RUBRIC)
+    expect(report.scores.map((score) => score.id)).toEqual(['output-contract', 'economy'])
+    expect(report.fabricated).toEqual(['创意度'])
+  })
+
   it('parses against a plain id list (no rubric objects needed)', () => {
     const report = parseJudgeReport(answer({ specificity: 5 }), ['specificity'])
     expect(report.complete).toBe(true)

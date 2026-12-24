@@ -291,9 +291,11 @@ export function assertInput(input: unknown): asserts input is string {
 }
 
 /** Bound an over-long instruction so the call stays within budget. */
-export function truncateInput(input: string, maxChars: number): string {
+export function truncateInput(input: string, maxChars: number, en = false): string {
   if (input.length <= maxChars) return input
-  return `${input.slice(0, maxChars)}\n[原始指令已截断：超出 ${maxChars} 字符的部分被忽略]`
+  return en
+    ? `${input.slice(0, maxChars)}\n[Instruction truncated: content beyond ${maxChars} characters was omitted]`
+    : `${input.slice(0, maxChars)}\n[原始指令已截断：超出 ${maxChars} 字符的部分被忽略]`
 }
 
 /**
@@ -385,8 +387,16 @@ export function truncateByTokens(
   input: string,
   maxTokens: number,
   estimate: (text: string) => number,
+  en = false,
 ): string {
-  return truncateToTokenBudget(input, maxTokens, estimate, `[原始指令已截断：超出 ${maxTokens} token 的部分被忽略]`)
+  return truncateToTokenBudget(
+    input,
+    maxTokens,
+    estimate,
+    en
+      ? `[Instruction truncated: content beyond ${maxTokens} tokens was omitted]`
+      : `[原始指令已截断：超出 ${maxTokens} token 的部分被忽略]`,
+  )
 }
 
 /** Structured diagnosis of a section-style output (missing / too-thin sections). */
