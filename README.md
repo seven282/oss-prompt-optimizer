@@ -92,7 +92,9 @@ dsh plugin --profile web remove oss-prompt-optimizer
 
 **性能与成本**
 
-- **结果缓存** — 内存 LRU + TTL，相同请求**零模型调用**；`cacheEnabled` 默认开，重启即清空。
+- **结果缓存** — 内存 LRU + TTL，相同请求**零模型调用**；键含模板集与全部影响输出的
+  配置因子指纹，改配置即失效、不串结果。`cacheEnabled` 默认开，重启即清空。
+  桌面实机检查见 [docs/desktop-p9-checklist.md](docs/desktop-p9-checklist.md)（未实机验证）。
 - **优化时长控制** — 流式早停（**默认关闭**，显式 `earlyStop: true` 才启用且带句末保护）、首调输出预算联动（超长输出由断点续传兜底）、`optimizationProfile: 'fast'` 一键速档。
 - **真实用量台账** — 读宿主 `usage` 块累计真实 token 并给出**缓存命中率**；provider 未上报时标注「启发式估算」，
   不与实测值混在一起。见 `/optimize --stats` 与 `--status`。

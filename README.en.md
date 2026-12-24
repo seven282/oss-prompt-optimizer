@@ -131,7 +131,10 @@ takes effect. Then pick any entry point:
 **Performance and cost**
 
 - **Result caching** — an in-memory LRU + TTL cache; identical requests return with **zero model
-  calls**. `cacheEnabled` is on by default and clears on restart.
+  calls**. Keys fingerprint the template set and every output-affecting config factor, so a config
+  change invalidates instead of serving a stale-regime result. `cacheEnabled` is on by default and
+  clears on restart. Desktop real-device checks:
+  [docs/desktop-p9-checklist.en.md](docs/desktop-p9-checklist.en.md) (not yet verified on device).
 - **Duration controls** — stream early-stop (**off by default**, opt in with `earlyStop: true`, with
   sentence-boundary protection), first-call output-budget linkage (oversized output falls back to
   resume), and an `optimizationProfile: 'fast'` one-click speed profile.

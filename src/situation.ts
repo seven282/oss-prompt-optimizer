@@ -636,8 +636,18 @@ export function renderSituationBlock(
   }
   const goal = profile.goal
   if (goal.primary !== undefined) parts.push(en ? `Goal: ${goal.primary}` : `目标：${goal.primary}`)
-  if (goal.constraints.length > 0) {
-    parts.push(en ? `Constraints: ${goal.constraints.join('; ')}` : `约束：${goal.constraints.join('；')}`)
+  // P-E dedup: extraction can surface the same constraint twice (or repeat
+  // the goal as a constraint); rendering both bills the same clause twice.
+  const normalize = (text: string): string => text.replace(/[\s\p{P}\p{S}]+/gu, '').toLowerCase()
+  const seenClauses = new Set<string>(goal.primary !== undefined ? [normalize(goal.primary)] : [])
+  const constraints = goal.constraints.filter((clause) => {
+    const key = normalize(clause)
+    if (key.length === 0 || seenClauses.has(key)) return false
+    seenClauses.add(key)
+    return true
+  })
+  if (constraints.length > 0) {
+    parts.push(en ? `Constraints: ${constraints.join('; ')}` : `约束：${constraints.join('；')}`)
   }
   // 核心动作（1.4.8）：主谓宾抽取保守命中时注入——但仅作为已有画像信号的
   // 补充（ADR-009 零注入原则：generic 指令无任何信号时仍不渲染）。

@@ -50,10 +50,10 @@ import { registerAutoOptimizeHook } from './hook.js'
 import { registerOptimizeCommand } from './command.js'
 import { DEFAULT_TEMPLATES, validateTemplateSet, type TemplateSet } from './templates.js'
 import { MaxTokensError, assembleStream, finishToError, isTransientProviderError } from './llm.js'
-import { buildDiagnosis, refineInstruction } from './diagnose.js'
+import { buildDiagnosis, refineInstruction, withFailedOutput } from './diagnose.js'
 import { buildIterateSystem, buildOptimizeSystem, type PromptBuildContext } from './prompt.js'
 import { buildSituationProfile, detectTaskSubtype, goalAlignment, goalDrift, mergeGoals, type GoalProfile, type SituationProfile } from './situation.js'
-import { bigramJaccard, createOptimizeCache, fnv1a, type OptimizeCache } from './cache.js'
+import { CACHE_KEY_VERSION, bigramJaccard, cacheFingerprint, createOptimizeCache, type OptimizeCache } from './cache.js'
 import { buildLocalTemplate, buildRefinePrompt, goalAnchorsScore, localTemplateGate, type LocalTemplateMode } from './local.js'
 import { fenceData } from './fence.js'
 import { expandReferences, hasReferenceToken, type ReferenceExpansion } from './references.js'
@@ -177,6 +177,16 @@ interface CachedOptimize {
   cacheScope?: string
   provider: string
   model: string
+  /** P-E: which pipeline produced it; fuzzy seeds only reuse `optimize`. */
+  kind: 'optimize' | 'iterate'
+  /**
+   * P-E version/config fingerprint (template hash + every output-affecting
+   * config/option factor). A fuzzy seed is reusable only under the exact
+   * fingerprint that produced it — a template or config edit invalidates
+   * warm starts the same way it invalidates exact hits.
+   */
+  fingerprint: string
+  outputLanguage: string
 }
 
 /** Provider-usage meter active while an evaluation run spends (P-B). */
@@ -250,6 +260,8 @@ export class PromptOptimizerService extends Service {
   private readonly recentEvents: StatusEvent[] = []
   /** The active role-document template set (resolved and validated at construction). */
   private readonly templates: TemplateSet
+  /** P-E: hash of the resolved template set; part of every cache fingerprint. */
+  private readonly templateHash: string
   /** Runtime override for "optimize every message" (flipped by `/auto-optimize`). */
   private runtimeAutoOptimizeAll = false
   /**
@@ -379,6 +391,11 @@ export class PromptOptimizerService extends Service {
       ctx.logger?.warn?.(compatReport)
     }
     this.templates = resolveTemplates(config)
+    this.templateHash = cacheFingerprint([
+      CACHE_KEY_VERSION,
+      this.templates.optimizeZh, this.templates.optimizeEn,
+      this.templates.iterateZh, this.templates.iterateEn,
+    ])
     // `cacheEnabled` is live, so the capacity is NOT derived from it: sizing the
     // store at 0 while the switch is off would make "turn the cache back on in
     // the panel" a save that cannot take effect. Every read and write below is
@@ -898,15 +915,57 @@ export class PromptOptimizerService extends Service {
   }
 
   /**
-   * Cache key for one request: FNV-1a over what is actually fed to the model
-   * (provider + model + the no-diagnosis system prompt + truncated input +
-   * truncated context + optional scope + outputLanguage). Sampling/budget
-   * knobs (temperature, maxTokens…) intentionally do NOT participate — an
-   * identical request gets the same validated result regardless of them.
-   *
-   * Fix (#3): outputLanguage now participates in the cache key so that the
-   * same instruction with different output languages produces separate cache
-   * entries.
+   * P-E fingerprint of every factor that can change the output besides the
+   * rendered system prompt itself: template-set hash (a template edit
+   * invalidates), sampling/budget knobs, validation thresholds, retry and
+   * selection policy, and per-call option overrides. The rendered system
+   * already carries template text, examples, extra instructions, context,
+   * situation, sense-needs and focus-brief content; this fingerprint covers
+   * what the system text cannot show. Anything output-affecting added to
+   * config or options must be added here in the same change.
+   */
+  private configFingerprint(opts: {
+    kind: 'optimize' | 'iterate'
+    metaLanguage: MetaLanguage
+    compactTier: boolean
+    senseNeeds: boolean
+    temperature: number
+    profile: 'balanced' | 'fast'
+    options: OptimizeOptions
+    selectCount: number
+    /** Base temperature the selection ladder is derived from. */
+    ladderBase?: number
+  }): string {
+    const c = this.config
+    const early = this.getEarlyStopThresholds()
+    return cacheFingerprint([
+      CACHE_KEY_VERSION, this.templateHash, opts.kind, opts.metaLanguage,
+      opts.compactTier, opts.senseNeeds, c.focusBrief, c.outputStyle,
+      c.situationProfileLevel, c.builtinExamples, c.sceneRefEnabled,
+      opts.temperature, opts.profile,
+      opts.options.maxTokens ?? c.maxTokens, c.outputLengthMaxTokens,
+      c.maxRetries, c.retryTemperatureStep, c.maxCalls, c.maxTotalTokens,
+      c.maxTokenRetryFactor, c.maxTokensCap, c.minSectionChars,
+      c.selfRefine, c.goalAlignmentRetry, c.earlyStop, early.chunks, early.growth,
+      opts.selectCount, c.selectMode, c.selectJudge, c.selectMinGain,
+      // The EFFECTIVE ladder, so an explicit list equal to the derived
+      // default keys identically to omitting it.
+      (opts.selectCount > 1
+        ? (opts.options.selectTemperatures
+            ?? Array.from({ length: opts.selectCount }, (_, i) =>
+              candidateTemperature(opts.ladderBase ?? opts.temperature, i)))
+            .slice(0, opts.selectCount).join(',')
+        : ''),
+      c.templateId,
+    ])
+  }
+
+  /**
+   * Cache key for one request (P-E): 128-bit structured fingerprint over
+   * route (incl. reasoning effort) + the exact no-diagnosis system prompt
+   * the pipeline will send + truncated input + context + scope + output
+   * language + the config fingerprint. Length-prefixed encoding means no
+   * field content can forge another request's key.
    */
   private cacheKeyFor(
     route: ResolvedRoute,
@@ -915,8 +974,12 @@ export class PromptOptimizerService extends Service {
     context: string | undefined,
     scope: string | undefined,
     outputLanguage: string,
+    fingerprint: string,
   ): string {
-    return fnv1a([route.provider, route.model, system, input, context ?? '', scope ?? '', outputLanguage].join('\u0000'))
+    return cacheFingerprint([
+      CACHE_KEY_VERSION, route.provider, route.model, route.reasoningEffort ?? '',
+      system, input, context ?? '', scope ?? '', outputLanguage, fingerprint,
+    ])
   }
 
   /**
@@ -951,25 +1014,31 @@ export class PromptOptimizerService extends Service {
    * matches the current one (identical → score 1; else bigram-Jaccard above
    * `cacheFuzzyThreshold`). The returned entry seeds an `iterate` refinement.
    *
-   * Isolation: similarity alone never qualifies an entry. Scope, context and
-   * route must all match the current request — otherwise a similar
-   * instruction from another session (whose context the cached result was
-   * shaped by) or another provider/model would silently seed this run.
+   * Isolation: similarity alone never qualifies an entry. Scope, context,
+   * route, kind, output language and the P-E version/config fingerprint
+   * must all match the current request — otherwise a similar instruction
+   * from another session, another template/config regime, or the iterate
+   * pipeline would silently seed this run.
    */
   private fuzzyCandidate(
     input: string,
     cacheScope: string | undefined,
     context: string | undefined,
     route: ResolvedRoute,
+    fingerprint: string,
+    outputLanguage: string,
   ): CachedOptimize | undefined {
     if (!this.config.cacheFuzzyMatch) return undefined
     let best: CachedOptimize | undefined
     let bestScore = 0
     for (const [, entry] of this.cache.entries()) {
       if (!entry.result.optimized) continue
+      if (entry.kind !== 'optimize') continue
       if (entry.cacheScope !== cacheScope) continue
       if (entry.context !== context) continue
       if (entry.provider !== route.provider || entry.model !== route.model) continue
+      if (entry.fingerprint !== fingerprint) continue
+      if (entry.outputLanguage !== outputLanguage) continue
       const score = entry.input === input ? 1 : bigramJaccard(input, entry.input)
       if (score >= this.config.cacheFuzzyThreshold && score > bestScore) {
         bestScore = score
@@ -2268,14 +2337,31 @@ export class PromptOptimizerService extends Service {
     const profile = !isolated && options.sessionId !== undefined ? this.mergeSessionGoal(baseProfile, options.sessionId) : baseProfile
     const brief = this.focusBriefFor(input, profile, scanVariables(input), metaLanguage)
     this.emitStart('optimize', rawInput, profile, isolated)
-    // Cache (ADR-008): an identical request (route + system + truncated
-    // input/context + scope) returns the previous validated result with zero
-    // model calls. The route is resolved once here so the pipeline reuses it.
+    // Host feedback bias (1.12.0 P1-B): judgments the human filed on this
+    // session's messages shift the sampling temperature slightly. Applied
+    // BEFORE selection so candidate 0 (the baseline the winner must beat) is
+    // the draw the bias intends — otherwise a comparison would be run between
+    // an unbiased baseline and biased challengers. P-E resolves it before
+    // the cache lookup too: the biased temperature is an output-affecting
+    // factor and belongs in the cache fingerprint, so a hit can never serve
+    // a draw taken at a different temperature.
+    const signalBias = isolated ? 0 : await this.biasForSession(options.sessionId)
+    const biasedTemperature = applyBias(effective.temperature, signalBias)
+    const selectCount = options.selectCandidates ?? (isolated ? 1 : this.config.selectCandidates)
+    const fingerprint = this.configFingerprint({
+      kind: 'optimize', metaLanguage, compactTier, senseNeeds,
+      temperature: options.temperature ?? biasedTemperature,
+      profile: effective.profile, options, selectCount, ladderBase: biasedTemperature,
+    })
+    // Cache (ADR-008 + P-E): an identical request (route + exact system +
+    // truncated input/context + scope + config fingerprint) returns the
+    // previous validated result with zero model calls. The route is
+    // resolved once here so the pipeline reuses it.
     let preResolvedRoute: ResolvedRoute | undefined
     let cacheKey: string | undefined
     if (this.config.cacheEnabled && !isolated) {
       preResolvedRoute = this.resolveRoute()
-      const baseSystem = buildOptimizeSystem(this.promptContext(metaLanguage, options.context), input, outputLanguage, undefined, profile)
+      const baseSystem = buildOptimizeSystem(this.promptContext(metaLanguage, options.context, compactTier), input, outputLanguage, undefined, profile)
       cacheKey = this.cacheKeyFor(
         preResolvedRoute,
         this.withFocusBrief(this.withSenseNeeds(baseSystem, senseNeeds, metaLanguage), brief, metaLanguage),
@@ -2283,6 +2369,7 @@ export class PromptOptimizerService extends Service {
         options.context,
         options.cacheScope,
         outputLanguage,
+        fingerprint,
       )
       const hit = this.cache.get(cacheKey)
       if (hit !== undefined && !options.enrich) {
@@ -2299,7 +2386,7 @@ export class PromptOptimizerService extends Service {
     // The candidate must share this request's scope, context and route (see
     // `fuzzyCandidate`); the iterate call caches its own (exact) result.
     if (this.config.cacheEnabled && !isolated && !options.enrich && cacheKey !== undefined && preResolvedRoute !== undefined) {
-      const warm = this.fuzzyCandidate(input, options.cacheScope, options.context, preResolvedRoute)
+      const warm = this.fuzzyCandidate(input, options.cacheScope, options.context, preResolvedRoute, fingerprint, outputLanguage)
       if (warm !== undefined) {
         return this.iterateInner(warm.result.prompt, rawInput, {
           signal: options.signal,
@@ -2324,14 +2411,6 @@ export class PromptOptimizerService extends Service {
         brief,
         metaLanguage,
       )
-    // Host feedback bias (1.12.0 P1-B): judgments the human filed on this
-    // session's messages shift the sampling temperature slightly. Applied
-    // BEFORE selection so candidate 0 (the baseline the winner must beat) is
-    // the draw the bias intends — otherwise a comparison would be run between
-    // an unbiased baseline and biased challengers.
-    const signalBias = isolated ? 0 : await this.biasForSession(options.sessionId)
-    const biasedTemperature = applyBias(effective.temperature, signalBias)
-    const selectCount = options.selectCandidates ?? (isolated ? 1 : this.config.selectCandidates)
     const selection = selectCount > 1
       ? await this.selectBestCandidate(
           input,
@@ -2346,6 +2425,7 @@ export class PromptOptimizerService extends Service {
           cacheKey,
           scanVariables(input),
           brief,
+          fingerprint,
         )
       : undefined
     const result = selection?.result ?? await this.runPipeline(
@@ -2371,6 +2451,9 @@ export class PromptOptimizerService extends Service {
         cacheScope: options.cacheScope,
         provider: preResolvedRoute.provider,
         model: preResolvedRoute.model,
+        kind: 'optimize',
+        fingerprint,
+        outputLanguage,
       })
     }
     this.emitCompleted('optimize', rawInput, result, Date.now() - startedAt, options.sessionId, isolated)
@@ -2431,6 +2514,7 @@ export class PromptOptimizerService extends Service {
     cacheKey: string | undefined,
     requiredVariables: readonly string[] = [],
     brief?: FocusBrief,
+    fingerprint = '',
   ): Promise<{ result: OptimizeResult; summary: SelectionSummary } | undefined> {
     const route = preResolvedRoute ?? this.resolveRoute()
     const judgeRoute = this.config.selectJudge ? this.judgeRouteForSelection(route) : undefined
@@ -2478,7 +2562,7 @@ export class PromptOptimizerService extends Service {
         this.candidateGateFor({}),
         (first, second) => this.compareCandidates(input, first, second, judgeRoute, options.signal),
       )
-      return this.finishSelection(input, count, usable, summary, options, cacheKey, route)
+      return this.finishSelection(input, count, usable, summary, options, cacheKey, route, fingerprint)
     }
     const scores = await scoreCandidates(candidates, this.candidateGateFor({}), {
       minGain: this.config.selectMinGain,
@@ -2501,7 +2585,7 @@ export class PromptOptimizerService extends Service {
         : {})
     })
     const summary = selectCandidatePure(candidates, scores, { minGain: this.config.selectMinGain })
-    return this.finishSelection(input, count, usable, summary, options, cacheKey, route)
+    return this.finishSelection(input, count, usable, summary, options, cacheKey, route, fingerprint)
   }
 
   /** Shared selection tail: stats, winner cache write, result assembly. */
@@ -2513,6 +2597,7 @@ export class PromptOptimizerService extends Service {
     options: OptimizeOptions,
     cacheKey: string | undefined,
     route: ResolvedRoute,
+    fingerprint = '',
   ): { result: OptimizeResult; summary: SelectionSummary } {
     const result = (usable[summary.chosenIndex] ?? usable[0]!).result
     if (options.isolated !== true && !this.runState.abandoned) {
@@ -2533,6 +2618,9 @@ export class PromptOptimizerService extends Service {
         cacheScope: options.cacheScope,
         provider: route.provider,
         model: route.model,
+        kind: 'optimize',
+        fingerprint,
+        outputLanguage: options.outputLanguage ?? this.config.outputLanguage,
       })
     }
     return { result: withSelection, summary }
@@ -2591,12 +2679,18 @@ export class PromptOptimizerService extends Service {
     const drift = goalDrift(prevProfile.goal, nextProfile.goal)
     const brief = this.focusBriefFor(next, nextProfile, scanVariables(last, next), metaLanguage)
     this.emitStart('iterate', lastOptimized, nextProfile, isolated)
-    // Cache (ADR-008): identical iterate requests share the previous result.
+    // Cache (ADR-008 + P-E): identical iterate requests share the previous
+    // result, under the same fingerprint discipline as optimize.
+    const fingerprint = this.configFingerprint({
+      kind: 'iterate', metaLanguage, compactTier, senseNeeds,
+      temperature: options.temperature ?? effectiveIter.temperature,
+      profile: effectiveIter.profile, options, selectCount: 1,
+    })
     let preResolvedRoute: ResolvedRoute | undefined
     let cacheKey: string | undefined
     if (this.config.cacheEnabled && !isolated) {
       preResolvedRoute = this.resolveRoute()
-      const baseSystem = buildIterateSystem(this.promptContext(metaLanguage, options.context), last, next, outputLanguage, undefined, nextProfile, drift)
+      const baseSystem = buildIterateSystem(this.promptContext(metaLanguage, options.context, compactTier), last, next, outputLanguage, undefined, nextProfile, drift)
       cacheKey = this.cacheKeyFor(
         preResolvedRoute,
         this.withFocusBrief(this.withSenseNeeds(baseSystem, senseNeeds, metaLanguage), brief, metaLanguage),
@@ -2604,6 +2698,7 @@ export class PromptOptimizerService extends Service {
         options.context,
         options.cacheScope,
         outputLanguage,
+        fingerprint,
       )
       const hit = this.cache.get(cacheKey)
       if (hit !== undefined && !options.enrich) {
@@ -2643,6 +2738,9 @@ export class PromptOptimizerService extends Service {
         cacheScope: options.cacheScope,
         provider: preResolvedRoute.provider,
         model: preResolvedRoute.model,
+        kind: 'iterate',
+        fingerprint,
+        outputLanguage,
       })
     }
     this.emitCompleted('iterate', lastOptimized, result, Date.now() - startedAt, options.sessionId, isolated)
@@ -2773,21 +2871,24 @@ export class PromptOptimizerService extends Service {
           // is a numbered repair list against the brief's checklist; off,
           // the prose diagnoses below are byte-identical to before.
           const en = metaLanguage === 'en'
+          // P-E: every diagnosis retry also carries the bounded, fenced
+          // summary of the output that failed, so the model repairs the
+          // actual defect instead of regenerating blind.
           if (metaFirst) {
             lastError = new OptimizeError(OptimizeErrorCode.META_CONTENT, metaContentMessage())
-            lastDiagnosis = brief !== undefined
+            lastDiagnosis = withFailedOutput(brief !== undefined
               ? renderPatchPlan(buildPatchPlan({ metaContent: true }), en)
-              : this.metaContentDiagnosis(metaLanguage)
+              : this.metaContentDiagnosis(metaLanguage), full, metaLanguage)
           } else if (variableRetry) {
             lastError = new OptimizeError(OptimizeErrorCode.VARIABLES_MISSING, `optimized prompt dropped or renamed draft variables: ${missingVars.join(', ')}`)
-            lastDiagnosis = brief !== undefined
+            lastDiagnosis = withFailedOutput(brief !== undefined
               ? renderPatchPlan(buildPatchPlan({ missingVariables: missingVars }), en)
-              : variableDiagnosis(missingVars, en)
+              : variableDiagnosis(missingVars, en), full, metaLanguage)
           } else if (goalRetry) {
             lastError = new OptimizeError(OptimizeErrorCode.GOAL_MISALIGNED, goalCheck.missing.join('；'))
-            lastDiagnosis = brief !== undefined
+            lastDiagnosis = withFailedOutput(brief !== undefined
               ? renderPatchPlan(buildPatchPlan({ goalMissing: goalCheck.missing }), en)
-              : this.goalDiagnosis(goalCheck.missing, metaLanguage)
+              : this.goalDiagnosis(goalCheck.missing, metaLanguage), full, metaLanguage)
           } else {
             let result = full
             if (this.config.selfRefine && !fast) {
@@ -2837,9 +2938,9 @@ export class PromptOptimizerService extends Service {
                   : INCOMPLETE_SECTIONS_MESSAGE,
           )
           const structureDiagnosis = this.config.outputStyle === 'role-task-goal'
-            ? (metaLanguage === 'en'
+            ? withFailedOutput(metaLanguage === 'en'
                 ? 'The output is missing the Role:, Task:, Goal: labels, or one of them is too thin. Output exactly three labeled lines — Role:, Task:, Goal: — each with substantive content.'
-                : '输出缺少「角色：/任务：/目标：」三行标签，或某节内容过薄。请严格按三行标签输出：角色：、任务：、目标：，每节都有实质内容。')
+                : '输出缺少「角色：/任务：/目标：」三行标签，或某节内容过薄。请严格按三行标签输出：角色：、任务：、目标：，每节都有实质内容。', full, metaLanguage)
             : buildDiagnosis({
                 outputStyle: this.config.outputStyle,
                 minSectionChars: this.config.minSectionChars,
@@ -2848,7 +2949,9 @@ export class PromptOptimizerService extends Service {
                 failureCode,
               })
           lastDiagnosis = brief !== undefined
-            ? renderPatchPlan(buildPatchPlan({ structureDetail: structureDiagnosis }), metaLanguage === 'en')
+            ? withFailedOutput(
+                renderPatchPlan(buildPatchPlan({ structureDetail: structureDiagnosis }), metaLanguage === 'en'),
+                full, metaLanguage)
             : structureDiagnosis
         }
       } catch (error) {

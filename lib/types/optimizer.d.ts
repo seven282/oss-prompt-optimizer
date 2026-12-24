@@ -53,6 +53,8 @@ export declare class PromptOptimizerService extends Service {
     private readonly recentEvents;
     /** The active role-document template set (resolved and validated at construction). */
     private readonly templates;
+    /** P-E: hash of the resolved template set; part of every cache fingerprint. */
+    private readonly templateHash;
     /** Runtime override for "optimize every message" (flipped by `/auto-optimize`). */
     private runtimeAutoOptimizeAll;
     /**
@@ -258,15 +260,22 @@ export declare class PromptOptimizerService extends Service {
      */
     private mergeSessionGoal;
     /**
-     * Cache key for one request: FNV-1a over what is actually fed to the model
-     * (provider + model + the no-diagnosis system prompt + truncated input +
-     * truncated context + optional scope + outputLanguage). Sampling/budget
-     * knobs (temperature, maxTokens…) intentionally do NOT participate — an
-     * identical request gets the same validated result regardless of them.
-     *
-     * Fix (#3): outputLanguage now participates in the cache key so that the
-     * same instruction with different output languages produces separate cache
-     * entries.
+     * P-E fingerprint of every factor that can change the output besides the
+     * rendered system prompt itself: template-set hash (a template edit
+     * invalidates), sampling/budget knobs, validation thresholds, retry and
+     * selection policy, and per-call option overrides. The rendered system
+     * already carries template text, examples, extra instructions, context,
+     * situation, sense-needs and focus-brief content; this fingerprint covers
+     * what the system text cannot show. Anything output-affecting added to
+     * config or options must be added here in the same change.
+     */
+    private configFingerprint;
+    /**
+     * Cache key for one request (P-E): 128-bit structured fingerprint over
+     * route (incl. reasoning effort) + the exact no-diagnosis system prompt
+     * the pipeline will send + truncated input + context + scope + output
+     * language + the config fingerprint. Length-prefixed encoding means no
+     * field content can forge another request's key.
      */
     private cacheKeyFor;
     /**
@@ -290,10 +299,11 @@ export declare class PromptOptimizerService extends Service {
      * matches the current one (identical → score 1; else bigram-Jaccard above
      * `cacheFuzzyThreshold`). The returned entry seeds an `iterate` refinement.
      *
-     * Isolation: similarity alone never qualifies an entry. Scope, context and
-     * route must all match the current request — otherwise a similar
-     * instruction from another session (whose context the cached result was
-     * shaped by) or another provider/model would silently seed this run.
+     * Isolation: similarity alone never qualifies an entry. Scope, context,
+     * route, kind, output language and the P-E version/config fingerprint
+     * must all match the current request — otherwise a similar instruction
+     * from another session, another template/config regime, or the iterate
+     * pipeline would silently seed this run.
      */
     private fuzzyCandidate;
     /** Fire `optimize:start`; a throwing listener must never break the pipeline. */
