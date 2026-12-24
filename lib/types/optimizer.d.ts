@@ -3,8 +3,9 @@ import { type Capabilities } from './compat/index.js';
 import { Config, type Config as ConfigType } from './config.js';
 import { type StatusSnapshot } from './status.js';
 import { type MetaLanguage } from './meta.js';
+import { type PromptHistoryEntry } from './history.js';
 import { type RubricDimension } from './judge.js';
-import { type EvalComparison, type EvalRun } from './eval.js';
+import { type EvalAbComparison, type EvalComparison, type EvalRun } from './eval.js';
 import { type SelectionSummary } from './select.js';
 import { type FeedbackLedger } from './feedback.js';
 import { type MetaAdviceReport } from './metaopt.js';
@@ -93,6 +94,8 @@ export declare class PromptOptimizerService extends Service {
     private evalRuns;
     /** The run new evaluations are compared against (`null` until one is recorded). */
     private evalBaseline;
+    /** Opt-in prompt history (batch 5); empty unless historyEnabled. */
+    private promptHistory;
     /**
      * Host feedback ledgers per session (1.12.0 P1-B), newest write wins, capped
      * at `FEEDBACK_MAX_SESSIONS`. Counts only — see `feedback.ts` for what is
@@ -149,6 +152,16 @@ export declare class PromptOptimizerService extends Service {
     /** Whether context-aware optimization is enabled by config. */
     /** Whether the ✨ button previews before write-back (live panel switch). */
     isPreviewBeforeWrite(): boolean;
+    /** Normalized ✨ shortcut spec, or '' when disabled/invalid/reserved. */
+    getShortcutOptimize(): string;
+    /** Whether opt-in prompt history recording is on. */
+    isHistoryEnabled(): boolean;
+    /** History entries newest-first (copies); favoritesOnly filters. */
+    getPromptHistory(favoritesOnly?: boolean): PromptHistoryEntry[];
+    /** Toggle favorite by id (or the newest entry when id omitted). */
+    togglePromptFavorite(id?: string): PromptHistoryEntry | undefined;
+    /** Clear history; keepFavorites preserves starred entries. Returns removed count. */
+    clearPromptHistory(keepFavorites?: boolean): number;
     /** Report a real pipeline stage to the caller's observer, if any. */
     private reportProgress;
     isContextAware(): boolean;
@@ -361,6 +374,26 @@ export declare class PromptOptimizerService extends Service {
         run: EvalRun;
         comparison: EvalComparison;
     }>;
+    /**
+     * Real A/B entry (batch 5): run control A (isolation defaults) and
+     * variant B sequentially over the same cases, then paired-compare.
+     * Costs two eval runs of real model calls — explicit command only.
+     */
+    runEvalAb(options?: {
+        all?: boolean;
+        label?: string;
+        signal?: AbortSignal;
+        variantLocalTemplate?: 'on' | 'off' | 'hybrid';
+        variantSelectCandidates?: number;
+    }): Promise<{
+        a: EvalRun;
+        b: EvalRun;
+        comparison: EvalAbComparison;
+    }>;
+    /** Paired-compare two runs with this deployment's tolerance/threshold. */
+    compareEvalRuns(a: EvalRun, b: EvalRun): EvalAbComparison;
+    /** Find a recorded run by label (newest match), for offline A/B compare. */
+    findEvalRun(label: string): EvalRun | undefined;
     private runEvalInner;
     /** Optimize + score one case. Never throws: a failure becomes a scored 0 with a reason. */
     private evalOneCase;

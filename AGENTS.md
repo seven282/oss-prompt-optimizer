@@ -55,7 +55,7 @@ pnpm check:format     # 零依赖格式检查：尾随空白 / 末尾换行 / ta
 |---|---|---|---|---|
 | `scripts/preflight.mjs` | `pnpm preflight` | P1–P12 | 依赖面 / inject 解析 / 产物一致 / 构建测试 / 兼容报告 / 启动独立性 / 客户端契约 / 产物新鲜度 / 双端兼容 / 判官标定 | 无（`--offline` 跳过联网步骤） |
 | `scripts/e3-acceptance.mjs` | `pnpm e3` | E3.x | 一次性 Profile：装指定产物 → `dsh web` 校验 HTTP 200 与插件客户端模块 → 卸载 → 清理（3 条反向控制） | 真实 dsh 版本 + 沙箱外 |
-| `scripts/e4-settings-browser.mjs` | `pnpm e4` | E4.x | **设置面在真浏览器里**：token→cookie 换证 → bundle 200 → `LIVE_CONFIG_KEYS` 十四字段渲染 → 改字段写进 `cordis.patch.yml` 并回读（RC1/RC2） | 真浏览器 + 沙箱外 |
+| `scripts/e4-settings-browser.mjs` | `pnpm e4` | E4.x | **设置面在真浏览器里**：token→cookie 换证 → bundle 200 → `LIVE_CONFIG_KEYS` 十六字段渲染 → 改字段写进 `cordis.patch.yml` 并回读（RC1/RC2） | 真浏览器 + 沙箱外 |
 | — | `pnpm preflight --browser-e2e` | P11 | 跑 e4 并**读其 `--json` 证据**判定（不读 stdout） | 同上 |
 
 P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md` 第六节（P12 为文档一致性，preflight 内提示级、CI 以 `--strict` 阻断）。
@@ -83,6 +83,7 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 | `src/situation.ts` | 情境画像（角色/任务/目标）、子类检测、目标对齐与漂移；会话级目标沿用为**内存 registry**（TTL 30 分钟） | 重启即清空是**有意设计**——勿引入文件/Redis 持久化 |
 | `src/local.ts` | 本地模板路径：`localTemplateGate` 门控 + `buildLocalTemplate` 纯函数渲染（零 token，按 `outputStyle` 渲染四要素） | 供 `optimizer.ts` 与 `/template <场景> <指令>` 预填共用 |
 | `src/context.ts` / `cache.ts` / `errors.ts` / `fence.ts` | 上下文采集（说话人标签、丢最旧保最新）/ LRU+TTL 缓存 / 稳定错误码 / 确定性数据围栏 | — |
+| `src/shortcut.ts` / `src/history.ts` | 快捷键解析/冲突（保留组合不绑定）/ opt-in 历史收藏（默认关、收藏不自动淘汰、上限裁剪） | 历史原文仅 `historyEnabled` 开启才落 `state.json`；非法快捷键不抢键 |
 | `src/references.ts` / `src/clarify.ts` | 引用展开（默认关、白名单根、拒绝有报告，内容进上下文围栏作纯数据）/ 确定性澄清问题（默认关、不阻塞、零模型调用） | 展开内容不拼指令、不落盘；`@session` 不按 id 检索其他会话 |
 | `src/events.ts` | 生命周期事件名 + 载荷里的模型身份：`GenAiSignal`（OTel 规范属性名）与 `ModelRoute`（可移植路由，`reasoningEffort` 走字符串） | **不让宿主类型渗进发布的 `.d.ts`** |
 | `src/judge.ts` | 加权 rubric 判官：`DEFAULT_RUBRIC`、`buildJudgeSystem`/`buildJudgeUser`、`parseJudgeReport`（先理由后分数、整数分、不完整即不采信）、`aggregateJudge` | `resolveRubric` 遇未知维度 id **加载即抛错** |

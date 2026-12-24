@@ -59,6 +59,8 @@ import { fenceData } from './fence.js'
 import { expandReferences, hasReferenceToken, type ReferenceExpansion } from './references.js'
 import { buildClarifyingQuestions, clarifyAnswersBlock } from './clarify.js'
 import { missingVariables, scanVariables, variableDiagnosis } from './variables.js'
+import { appendHistory, makeHistoryEntry, toggleFavorite, type PromptHistoryEntry } from './history.js'
+import { validateShortcut } from './shortcut.js'
 import { EpisodeLog, truncateEpisodeInput, type Episode } from './episode.js'
 import { PERSIST_MAX_EVAL_RUNS, PERSIST_VERSION, createPersistence, cropEpisodes, cropEvents, type PersistAdapter, type PersistData } from './persistence.js'
 import {
@@ -76,6 +78,7 @@ import {
   GOLDEN_SET_VERSION,
   buildRun,
   checkDeterministic,
+  compareEvalAb,
   compareToBaseline,
   evalCasesDigest,
   evalConfigFingerprint,
@@ -87,6 +90,7 @@ import {
   type CaseResult,
   type EvalCalls,
   type EvalCase,
+  type EvalAbComparison,
   type EvalComparison,
   type EvalRun,
   type SessionSearchLike,
@@ -330,6 +334,8 @@ export class PromptOptimizerService extends Service {
   private evalRuns: EvalRun[] = []
   /** The run new evaluations are compared against (`null` until one is recorded). */
   private evalBaseline: EvalRun | null = null
+  /** Opt-in prompt history (batch 5); empty unless historyEnabled. */
+  private promptHistory: PromptHistoryEntry[] = []
   /**
    * Host feedback ledgers per session (1.12.0 P1-B), newest write wins, capped
    * at `FEEDBACK_MAX_SESSIONS`. Counts only — see `feedback.ts` for what is
@@ -392,6 +398,7 @@ export class PromptOptimizerService extends Service {
       normalizeLoadedUsage(this.stats)
       this.evalRuns = loaded.evalRuns.slice(-PERSIST_MAX_EVAL_RUNS)
       this.evalBaseline = loaded.evalBaseline
+      this.promptHistory = loaded.promptHistory ?? []
       this.episodes.clear()
       for (const ep of loaded.episodes) {
         this.episodes.push({ input: '', ...ep } as Episode)
@@ -490,6 +497,7 @@ export class PromptOptimizerService extends Service {
       evalRuns: this.evalRuns.slice(-PERSIST_MAX_EVAL_RUNS),
       evalBaseline: this.evalBaseline,
       banditState: this.learningState,
+      promptHistory: this.promptHistory,
     }
   }
 
@@ -538,6 +546,42 @@ export class PromptOptimizerService extends Service {
   /** Whether the ✨ button previews before write-back (live panel switch). */
   isPreviewBeforeWrite(): boolean {
     return this.config.previewBeforeWrite === true
+  }
+
+  /** Normalized ✨ shortcut spec, or '' when disabled/invalid/reserved. */
+  getShortcutOptimize(): string {
+    const validation = validateShortcut(this.config.shortcutOptimize ?? 'mod+shift+o')
+    return validation.ok ? (validation.normalized ?? '') : ''
+  }
+
+  /** Whether opt-in prompt history recording is on. */
+  isHistoryEnabled(): boolean {
+    return this.config.historyEnabled === true
+  }
+
+  /** History entries newest-first (copies); favoritesOnly filters. */
+  getPromptHistory(favoritesOnly = false): PromptHistoryEntry[] {
+    return this.promptHistory
+      .filter((entry) => !favoritesOnly || entry.favorite)
+      .map((entry) => ({ ...entry }))
+      .reverse()
+  }
+
+  /** Toggle favorite by id (or the newest entry when id omitted). */
+  togglePromptFavorite(id?: string): PromptHistoryEntry | undefined {
+    const target = id ?? this.promptHistory[this.promptHistory.length - 1]?.id
+    if (target === undefined) return undefined
+    const updated = toggleFavorite(this.promptHistory, target)
+    if (updated !== undefined) this.schedulePersist()
+    return updated === undefined ? undefined : { ...updated }
+  }
+
+  /** Clear history; keepFavorites preserves starred entries. Returns removed count. */
+  clearPromptHistory(keepFavorites = false): number {
+    const before = this.promptHistory.length
+    this.promptHistory = keepFavorites ? this.promptHistory.filter((e) => e.favorite) : []
+    this.schedulePersist()
+    return before - this.promptHistory.length
   }
 
   /** Report a real pipeline stage to the caller's observer, if any. */
@@ -1063,6 +1107,14 @@ export class PromptOptimizerService extends Service {
         // Episode logging is best-effort; never break the pipeline.
       }
     }
+    // Batch 5 opt-in history: raw text is stored ONLY when enabled.
+    if (this.config.historyEnabled === true && result.optimized) {
+      this.promptHistory = appendHistory(
+        this.promptHistory,
+        makeHistoryEntry(method, input, result.prompt),
+        this.config.historyMaxEntries ?? 50,
+      )
+    }
     // 1.8.1: schedule a debounced state persistence after every completed run.
     this.schedulePersist()
   }
@@ -1251,6 +1303,48 @@ export class PromptOptimizerService extends Service {
     return existing !== undefined
       ? this.runEvalInner(options)
       : this.runContext.run(freshRunState(), () => this.runEvalInner(options))
+  }
+
+  /**
+   * Real A/B entry (batch 5): run control A (isolation defaults) and
+   * variant B sequentially over the same cases, then paired-compare.
+   * Costs two eval runs of real model calls — explicit command only.
+   */
+  async runEvalAb(options: {
+    all?: boolean
+    label?: string
+    signal?: AbortSignal
+    variantLocalTemplate?: 'on' | 'off' | 'hybrid'
+    variantSelectCandidates?: number
+  } = {}): Promise<{ a: EvalRun; b: EvalRun; comparison: EvalAbComparison }> {
+    const label = options.label ?? 'ab'
+    const shared = {
+      ...(options.all !== undefined ? { all: options.all } : {}),
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+    }
+    const { run: a } = await this.runEval({ ...shared, label: `${label}-a` })
+    const { run: b } = await this.runEval({
+      ...shared,
+      label: `${label}-b`,
+      ...(options.variantLocalTemplate !== undefined ? { localTemplate: options.variantLocalTemplate } : {}),
+      ...(options.variantSelectCandidates !== undefined ? { selectCandidates: options.variantSelectCandidates } : {}),
+    })
+    return { a, b, comparison: this.compareEvalRuns(a, b) }
+  }
+
+  /** Paired-compare two runs with this deployment's tolerance/threshold. */
+  compareEvalRuns(a: EvalRun, b: EvalRun): EvalAbComparison {
+    return compareEvalAb(a, b, {
+      tolerance: this.config.evalRegressionTolerance,
+      threshold: this.config.evalThreshold,
+    })
+  }
+
+  /** Find a recorded run by label (newest match), for offline A/B compare. */
+  findEvalRun(label: string): EvalRun | undefined {
+    const matches = this.evalRuns.filter((run) => run.label === label)
+    const chosen = matches[matches.length - 1]
+    return chosen === undefined ? undefined : cloneEvalRun(chosen)
   }
 
   private async runEvalInner(options: {

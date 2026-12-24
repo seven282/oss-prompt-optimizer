@@ -95,6 +95,9 @@ export {
   INJECTION_PROBES,
   WEAK_REFERENCE,
   buildRun,
+  compareEvalAb,
+  evalAbToken,
+  formatEvalAb,
   calibratesAsExpected,
   checkDeterministic,
   compareToBaseline,
@@ -147,3 +150,13 @@ export type {
 export { buildClarifyingQuestions, clarifyAnswersBlock } from './clarify.js'
 export { isTransientProviderError } from './llm.js'
 export { deriveSessionContext } from './context.js'
+
+// Batch 5: shortcut parsing and opt-in history are pure layers, exported
+// so a deployment can validate a binding / audit caps without the service.
+export { RESERVED_SHORTCUTS, matchesShortcut, parseShortcut, validateShortcut } from './shortcut.js'
+export type { ParsedShortcut, ShortcutEventLike, ShortcutValidation } from './shortcut.js'
+export {
+  HISTORY_ENTRY_MAX_CHARS, HISTORY_MAX_ENTRIES,
+  appendHistory, historyEntryId, historyPreview, makeHistoryEntry, parseHistoryEntries, toggleFavorite,
+} from './history.js'
+export type { PromptHistoryEntry } from './history.js'

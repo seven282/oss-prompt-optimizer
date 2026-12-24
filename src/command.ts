@@ -6,7 +6,8 @@ import { hasCurrentSessionToken } from './references.js'
 import { detectLanguage, matchScene, renderSceneTemplate } from './meta.js'
 import type { TaskSubtype } from './situation.js'
 import { buildLocalTemplate, localTemplateGate } from './local.js'
-import { formatEvalComparison, formatEvalRun, evalVerdictToken } from './eval.js'
+import { formatEvalAb, formatEvalComparison, formatEvalRun, evalAbToken, evalVerdictToken } from './eval.js'
+import { historyPreview } from './history.js'
 import { formatMetaAdvice } from './metaopt.js'
 import { formatStatus } from './status.js'
 import type { PromptOptimizerService } from './optimizer.js'
@@ -340,6 +341,53 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
         return { kind: 'error', text: '用法: /optimize --set-temperature 0.0-2.0|clear' }
       }
 
+      // --- Flags: --history / --favorite (batch 5, opt-in) ---
+      if (raw === '--history' || raw.startsWith('--history ')) {
+        const arg = raw.replace(/^--history\s*/, '').trim()
+        const lang = service.getMetaPromptLanguage() === 'en' ? 'en' : 'zh'
+        if (arg === 'clear' || arg === 'clear --keep-fav') {
+          const removed = service.clearPromptHistory(arg.includes('--keep-fav'))
+          return { kind: 'success', text: `HISTORY_CLEARED:${removed}` }
+        }
+        if (arg.startsWith('show ')) {
+          const entries = service.getPromptHistory()
+          const index = Number.parseInt(arg.slice(5).trim(), 10)
+          const entry = Number.isInteger(index) ? entries[index - 1] : entries.find((e) => e.id === arg.slice(5).trim())
+          if (entry === undefined) return { kind: 'error', text: 'prompt-optimize: 历史条目不存在（先 /optimize --history 看编号）' }
+          return { kind: 'success', text: entry.output }
+        }
+        const favoritesOnly = arg === 'fav'
+        const entries = service.getPromptHistory(favoritesOnly)
+        if (entries.length === 0) {
+          return { kind: 'success', text: service.isHistoryEnabled()
+            ? (lang === 'zh' ? 'prompt-optimize: 历史为空。' : 'prompt-optimize: history is empty.')
+            : (lang === 'zh'
+              ? 'prompt-optimize: 历史未开启——在设置开启 historyEnabled 后，成功优化的原文与结果才会存入本机 state.json（0600、上限裁剪）；默认不存任何原文。'
+              : 'prompt-optimize: history is off — enable historyEnabled in Settings to store successful runs locally in state.json (0600, capped); by default no raw text is stored.') }
+        }
+        const lines = entries.map((entry, i) =>
+          `  ${i + 1}. ${entry.favorite ? '★' : '☆'} [${entry.id}] ${historyPreview(entry)}`)
+        return { kind: 'success', text: `prompt-optimize: ${favoritesOnly ? '收藏' : '历史'} ${entries.length} 条（--history show <编号> 取全文，--favorite <编号> 收藏/取消，--history clear 清除）\n${lines.join('\n')}` }
+      }
+      if (raw === '--favorite' || raw.startsWith('--favorite ')) {
+        const arg = raw.replace(/^--favorite\s*/, '').trim()
+        const entries = service.getPromptHistory()
+        const index = Number.parseInt(arg, 10)
+        const target = arg === '' || arg === 'last'
+          ? undefined
+          : Number.isInteger(index) && String(index) === arg ? entries[index - 1]?.id : arg
+        if (arg !== '' && arg !== 'last' && target === undefined) {
+          return { kind: 'error', text: 'prompt-optimize: 历史条目不存在（先 /optimize --history 看编号）' }
+        }
+        const updated = service.togglePromptFavorite(target)
+        if (updated === undefined) {
+          return { kind: 'error', text: service.isHistoryEnabled()
+            ? 'prompt-optimize: 历史为空，无可收藏。'
+            : 'prompt-optimize: 历史未开启（historyEnabled），无可收藏。' }
+        }
+        return { kind: 'success', text: `HISTORY_FAVORITE:${updated.favorite ? 'ON' : 'OFF'}:${updated.id}` }
+      }
+
       // --- Flag: --insights ---
       if (raw === '--insights' || raw.startsWith('--insights ')) {
         const lang = service.getMetaPromptLanguage() === 'en' ? 'en' : 'zh'
@@ -367,8 +415,8 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
   // `/optimize`.
   ctx.commands.register({
     name: 'optimize-eval',
-    description: 'Measure the optimizer against the golden set (run / baseline / show / list / rubric / cases)',
-    input: { hint: 'run [label] [--all] [--mine] | baseline [label] | show | list | rubric | cases' },
+    description: 'Measure the optimizer against the golden set (run / ab / ab-compare / baseline / show / list / rubric / cases)',
+    input: { hint: 'run [label] [--all] [--mine] | ab [label] [--all] [--variant local:on|off|hybrid|select:N] | ab-compare <labelA> <labelB> | baseline [label] | show | list | rubric | cases' },
     handler: async (invocation): Promise<CommandResult> => {
       const raw = invocation.rawInput.trim()
       const [head = '', ...rest] = raw.split(/\s+/)
@@ -419,6 +467,58 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
         return { kind: 'success', text: formatMetaAdvice(report, lang) }
       }
 
+      // --- ab-compare: paired-compare two recorded runs (offline, no calls) ---
+      if (head === 'ab-compare') {
+        const [labelA, labelB] = rest.filter((token) => !token.startsWith('--'))
+        const a = labelA !== undefined ? service.findEvalRun(labelA) : undefined
+        const b = labelB !== undefined ? service.findEvalRun(labelB) : undefined
+        if (a === undefined || b === undefined) {
+          return { kind: 'error', text: '用法: /optimize-eval ab-compare <labelA> <labelB>（label 见 /optimize-eval list）' }
+        }
+        const comparison = service.compareEvalRuns(a, b)
+        const text = [formatEvalAb(a, b, comparison, lang), evalAbToken(a, b, comparison)].join('\n')
+        return comparison.gate === 'fail' ? { kind: 'error', text } : { kind: 'success', text }
+      }
+
+      // --- ab: real paired run, control A vs variant B (two eval runs) ---
+      if (head === 'ab') {
+        const all = rest.includes('--all')
+        const variantToken = rest.find((token) => token.startsWith('--variant='))
+          ?? (rest.includes('--variant') ? `--variant=${rest[rest.indexOf('--variant') + 1] ?? ''}` : undefined)
+        const variant = variantToken?.slice('--variant='.length) ?? ''
+        let variantLocalTemplate: 'on' | 'off' | 'hybrid' | undefined
+        let variantSelectCandidates: number | undefined
+        if (variant.startsWith('local:')) {
+          const value = variant.slice('local:'.length)
+          if (value !== 'on' && value !== 'off' && value !== 'hybrid') {
+            return { kind: 'error', text: '用法: --variant local:on|off|hybrid 或 select:1-5' }
+          }
+          variantLocalTemplate = value
+        } else if (variant.startsWith('select:')) {
+          const value = Number.parseInt(variant.slice('select:'.length), 10)
+          if (!Number.isInteger(value) || value < 1 || value > 5) {
+            return { kind: 'error', text: '用法: --variant local:on|off|hybrid 或 select:1-5' }
+          }
+          variantSelectCandidates = value
+        } else if (variant !== '') {
+          return { kind: 'error', text: '用法: --variant local:on|off|hybrid 或 select:1-5' }
+        }
+        const label = rest.find((token) => !token.startsWith('--') && token !== variant)
+        try {
+          const { a, b, comparison } = await service.runEvalAb({
+            all,
+            signal: invocation.signal,
+            ...(label !== undefined ? { label } : {}),
+            ...(variantLocalTemplate !== undefined ? { variantLocalTemplate } : {}),
+            ...(variantSelectCandidates !== undefined ? { variantSelectCandidates } : {}),
+          })
+          const text = [formatEvalRun(a, lang), formatEvalRun(b, lang), formatEvalAb(a, b, comparison, lang), evalAbToken(a, b, comparison)].join('\n')
+          return comparison.gate === 'fail' ? { kind: 'error', text } : { kind: 'success', text }
+        } catch (error) {
+          return { kind: 'error', text: `prompt-optimize: A/B 评测失败 ${error instanceof Error ? error.message : String(error)}` }
+        }
+      }
+
       // --- baseline: record a run as the comparison point ---
       if (head === 'baseline') {
         const label = rest.find((token) => !token.startsWith('--'))
@@ -431,7 +531,7 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
       }
 
       if (head !== 'run') {
-        return { kind: 'error', text: '用法: /optimize-eval run [label] [--all] [--mine] | baseline [label] | show | list | rubric | cases | advise' }
+        return { kind: 'error', text: '用法: /optimize-eval run [label] [--all] [--mine] | ab [label] [--all] [--variant local:on|select:N] | ab-compare <labelA> <labelB> | baseline [label] | show | list | rubric | cases | advise' }
       }
 
       // --- run ---

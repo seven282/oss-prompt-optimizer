@@ -346,6 +346,36 @@ export declare function formatEvalRun(run: EvalRun, lang?: 'zh' | 'en'): string;
 export declare function formatEvalComparison(comparison: EvalComparison, lang?: 'zh' | 'en'): string;
 /** Machine-readable verdict token for the client/command layer. */
 export declare function evalVerdictToken(run: EvalRun, comparison: EvalComparison): string;
+/** Paired A/B verdict (batch 5): B is the variant, A the control. */
+export interface EvalAbComparison {
+    verdict: 'b-better' | 'tie' | 'b-worse' | 'inconclusive';
+    /** Non-inferiority gate for shipping B: pass / fail / inconclusive. */
+    gate: 'pass' | 'fail' | 'inconclusive';
+    reason?: 'missing-score' | 'case-set-mismatch' | 'judge-incomplete-rate';
+    delta: number | undefined;
+    pairedDelta: number | undefined;
+    wins: number;
+    losses: number;
+    ties: number;
+    pairedCases: number;
+    fingerprintA?: string;
+    fingerprintB?: string;
+    fingerprintsDiffer: boolean;
+}
+/**
+ * Paired comparison of two runs over the SAME case ids. Unlike the
+ * baseline comparison, differing config fingerprints are expected here
+ * (the variant IS a config change) and are reported, not fatal; a
+ * different case set or an incomplete judge on either side is fatal.
+ */
+export declare function compareEvalAb(a: EvalRun, b: EvalRun, options?: {
+    tolerance?: number;
+    threshold?: number;
+}): EvalAbComparison;
+/** Human-readable A/B block (fingerprints + gate, both languages). */
+export declare function formatEvalAb(a: EvalRun, b: EvalRun, cmp: EvalAbComparison, lang?: 'zh' | 'en'): string;
+/** Machine-readable A/B token for scripts/CI branching. */
+export declare function evalAbToken(a: EvalRun, b: EvalRun, cmp: EvalAbComparison): string;
 /** Shape of the session-search engine as this module uses it (duck-typed). */
 export interface SessionSearchLike {
     searchSessions?: (request: {

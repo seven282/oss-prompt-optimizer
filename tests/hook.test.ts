@@ -86,7 +86,7 @@ const BASE_CONFIG: Config = {
   referenceFileMaxBytes: 32768,
   referenceTotalMaxBytes: 65536,
   clarifyQuestions: false,
-  clarifyMaxQuestions: 3,
+  clarifyMaxQuestions: 3, shortcutOptimize: 'mod+shift+o', historyEnabled: false, historyMaxEntries: 50,
 }
 
 const FOUR_SECTIONS = `## Role

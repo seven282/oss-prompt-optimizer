@@ -338,7 +338,7 @@ describe('service integration: references and clarification', () => {
 
   it('clarifying questions ride along without blocking; answers suppress them', async () => {
     const { service, systems } = makeService([textStream(FOUR), textStream(FOUR)], {
-      clarifyQuestions: true, clarifyMaxQuestions: 2,
+      clarifyQuestions: true, clarifyMaxQuestions: 2, shortcutOptimize: 'mod+shift+o', historyEnabled: false, historyMaxEntries: 50,
     })
     const first = await service.optimize('写个方案')
     expect(first.optimized).toBe(true)
