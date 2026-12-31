@@ -15,7 +15,16 @@ export interface PromptHistoryEntry {
     input: string;
     output: string;
     favorite: boolean;
+    /**
+     * Previous outputs for the same input (阶段二 收藏版本化): newest first,
+     * capped at `HISTORY_MAX_VERSIONS`. Present only when a re-optimization of
+     * an identical input produced a different output — identical re-runs never
+     * create a version, so the list stays meaningful.
+     */
+    versions?: string[];
 }
+/** Hard ceiling on kept versions per entry (newest first, oldest dropped). */
+export declare const HISTORY_MAX_VERSIONS = 5;
 /** Deterministic short id from timestamp + content lengths (no text leaked). */
 export declare function historyEntryId(ts: number, input: string, output: string): string;
 /** Build one entry, cropping oversized fields. */

@@ -290,6 +290,10 @@ export class PromptOptimizerService extends Service {
     success: 0,
     failed: 0,
     cached: 0,
+    /** Enhancement-pipeline runs (enhanceMode active, 阶段三采纳率分母). */
+    enhanceRuns: 0,
+    /** Enhanced runs whose clarifying cards came back answered (engagement). */
+    enhanceAnswered: 0,
     /** Local zero-token template renders (1.5.6, 观测). */
     local: 0,
     /** Local renders refined by a cheap LLM call (1.6.1 `hybrid`, 观测). */
@@ -784,6 +788,12 @@ export class PromptOptimizerService extends Service {
     // was asked, but the questions themselves stay suppressed.
     const enhance = this.lastEnhance
     if (enhance !== undefined && options.isolated !== true) {
+      // 阶段三采纳/参与信号: the denominator is every enhanced run, the
+      // numerator the runs where the user actually answered the cards —
+      // the closest server-side proxy for "the enhancement was engaged",
+      // visible via `/optimize --stats` (ENHRUNS/ENHANS).
+      this.stats.enhanceRuns++
+      if (answered) this.stats.enhanceAnswered++
       if (enhance.cards.length > 0) out.clarifyCards = enhance.cards.map((card) => ({ ...card }))
       out.enhanceReport = { ...enhance.report, applied: [...enhance.report.applied] }
     }

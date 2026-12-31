@@ -50,6 +50,10 @@ export interface OptimizeStats {
   success: number
   failed: number
   cached: number
+  /** Enhancement-pipeline runs (enhanceMode active, 阶段三采纳率分母). */
+  enhanceRuns: number
+  /** Enhanced runs whose clarifying cards came back answered (engagement). */
+  enhanceAnswered: number
   /** Local zero-token template renders (1.5.6, 观测). */
   local: number
   /** Local renders refined by a cheap LLM call (1.6.1 `hybrid`, 观测). */

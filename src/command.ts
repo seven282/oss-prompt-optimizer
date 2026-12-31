@@ -190,7 +190,16 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
       } else {
         return clientError(OptimizeErrorCode.UNKNOWN, 'prompt-optimize: unknown client op')
       }
-      if (result.optimized) return clientSuccess(service.isPreviewBeforeWrite(), result.prompt)
+      if (result.optimized) {
+        // Enhancement pipeline stage one: carry the report so the preview can
+        // show "this enhancement added ..." and color the diff by element.
+        const report = result.enhanceReport
+        const text = report
+          ? `ENHANCE=${JSON.stringify({ mode: report.mode, profileApplied: report.profileApplied, applied: report.applied })}
+${result.prompt}`
+          : result.prompt
+        return clientSuccess(service.isPreviewBeforeWrite(), text)
+      }
       return clientError(result.errorCode ?? OptimizeErrorCode.UNKNOWN, result.error ?? 'prompt-optimize: 优化失败')
     } catch (error) {
       if (error instanceof OptimizeError) {
@@ -237,7 +246,7 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
           : `MODEL:${route.model}|PROVIDER:${route.provider}|EFFORT:${route.reasoningEffort ?? ''}`
         return {
           kind: 'success',
-          text: `OPTIMIZE_STATS:TOKENS:${stats.lastOutputTokens}|INPUT:${stats.lastInputTokens}|CALLS:${stats.lastRunCalls}|LASTMSCALL:${stats.lastCallMs}|LOCAL:${stats.local}|REFINED:${stats.refined}|${real}|CACHER:${stats.cacheReadTokens}|CACHEW:${stats.cacheWriteTokens}|USAGECALLS:${stats.usageCalls}|${select}|${feedback}|${model}`,
+          text: `OPTIMIZE_STATS:TOKENS:${stats.lastOutputTokens}|INPUT:${stats.lastInputTokens}|CALLS:${stats.lastRunCalls}|LASTMSCALL:${stats.lastCallMs}|LOCAL:${stats.local}|REFINED:${stats.refined}|${real}|CACHER:${stats.cacheReadTokens}|CACHEW:${stats.cacheWriteTokens}|USAGECALLS:${stats.usageCalls}|${select}|${feedback}|ENHRUNS:${stats.enhanceRuns}|ENHANS:${stats.enhanceAnswered}|${model}`,
         }
       }
 

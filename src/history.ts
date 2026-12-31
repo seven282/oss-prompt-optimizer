@@ -17,7 +17,17 @@ export interface PromptHistoryEntry {
   input: string
   output: string
   favorite: boolean
+  /**
+   * Previous outputs for the same input (阶段二 收藏版本化): newest first,
+   * capped at `HISTORY_MAX_VERSIONS`. Present only when a re-optimization of
+   * an identical input produced a different output — identical re-runs never
+   * create a version, so the list stays meaningful.
+   */
+  versions?: string[]
 }
+
+/** Hard ceiling on kept versions per entry (newest first, oldest dropped). */
+export const HISTORY_MAX_VERSIONS = 5
 
 function crop(text: string): string {
   return text.length <= HISTORY_ENTRY_MAX_CHARS
@@ -88,6 +98,12 @@ export function parseHistoryEntries(raw: unknown): PromptHistoryEntry[] {
       input: crop(record.input),
       output: crop(record.output),
       favorite: record.favorite === true,
+      ...(Array.isArray(record.versions)
+        ? { versions: record.versions
+            .filter((version): version is string => typeof version === 'string')
+            .map((version) => crop(version))
+            .slice(0, HISTORY_MAX_VERSIONS) }
+        : {}),
     })
   }
   return entries.slice(-HISTORY_MAX_ENTRIES)

@@ -129,7 +129,13 @@ takes effect. Then pick any entry point:
   profile**: stack / recurring terms / adopted conventions extracted deterministically from `@file`
   references and session history (zero model calls, pure data, instruction wins on conflict), plus
   an enhanceReport listing what the enhancement applied.
-**Host feedback signal** — reads the host's `messageFeedback` (human thumbs up/down) and turns it
+- **Enhancement UX (stage two)** — the preview diff is colored by element (audience / constraints /
+  acceptance / terms) with an "applied" line on top; re-optimizing the same input folds the previous
+  output into favorite versions (cap 5); the settings panel gets a manual UI-language toggle
+  (follow host / zh / en).
+- **Adoption signal (stage three)** — `/optimize --stats` gains ENHRUNS / ENHANS: enhanced runs and
+  answered clarifying cards, the server-side proxy for enhancement engagement.
+- **Host feedback signal** — reads the host's `messageFeedback` (human thumbs up/down) and turns it
   into a **temperature bias** (≥50% negative → +0.1, ≤20% → −0.1, no effect below 3 samples). It
   judges **past answers**, so it only biases and states why — it never poses as a quality score.
 

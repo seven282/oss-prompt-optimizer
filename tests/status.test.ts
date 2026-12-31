@@ -20,6 +20,7 @@ function makeSnapshot(overrides: Partial<StatusSnapshot> = {}): StatusSnapshot {
       // assertions that are about something else.
       lastRunRoute: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
       // Best-of-N selection + host feedback (1.12.0).
+            enhanceRuns: 1, enhanceAnswered: 1,
       selectRuns: 2, selectGains: 1, lastSelectCandidates: 3, lastSelectChosen: 2,
       lastSelectScore: 0.88, lastSelectGate: 3, feedbackSessions: 1, feedbackPositive: 4,
       feedbackNegative: 1, feedbackBiasApplied: 0,

@@ -343,6 +343,7 @@ describe('/optimize --stats flag', () => {
       text: 'OPTIMIZE_STATS:TOKENS:0|INPUT:0|CALLS:0|LASTMSCALL:0|LOCAL:0|REFINED:0|REALIN:0|REALOUT:0|REALCALLS:0|CACHER:0|CACHEW:0|USAGECALLS:0'
         + '|SELRUNS:0|SELGAINS:0|SELCAND:0|SELCHOSEN:0|SELSCORE:0|SELGATE:0'
         + '|FBSESSIONS:0|FBPOS:0|FBNEG:0|FBBIAS:0'
+        + '|ENHRUNS:0|ENHANS:0'
         + '|MODEL:|PROVIDER:|EFFORT:',
     })
     await optimize(commands).handler(invocation('帮我写周报'))
@@ -443,6 +444,7 @@ function statsFixture(over: Partial<OptimizeStats> = {}): OptimizeStats {
     reasoningTokens: 3,
     lastRunUsage: { calls: 2, inputTokens: 20, outputTokens: 80, cacheReadTokens: 5, cacheWriteTokens: 0, reasoningTokens: 3 },
     lastRunRoute: { provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'high' },
+    enhanceRuns: 1, enhanceAnswered: 1,
     selectRuns: 2, selectGains: 1, lastSelectCandidates: 3, lastSelectChosen: 2,
     lastSelectScore: 0.9, lastSelectGate: 3,
     feedbackSessions: 1, feedbackPositive: 3, feedbackNegative: 1, feedbackBiasApplied: -0.1,
