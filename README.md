@@ -257,6 +257,7 @@ pnpm test:coverage    # 覆盖率门禁：src 四维 ≥95% + 每文件下限，
 pnpm run build        # tsc -p tsconfig.build.json + copy-client（client.js → lib/client.js）
 pnpm check:docs --strict   # 文档门禁（CI 阻断；preflight 内 P12 为提示级）
 pnpm check:format     # 零依赖格式检查（尾随空白 / 末尾换行 / tab 缩进）
+pnpm check:dist-tags  # 巡检 npm dist-tags 是否仍在声明的 dsh 范围内（需联网）
 pnpm preflight        # 门禁 P1–P12；P11 需 --browser-e2e（真浏览器，沙箱外跑）
 pnpm e3               # 一次性 Profile 验收：安装 → 启动 → 卸载（沙箱外跑）
 pnpm e4               # 设置面真浏览器验收：换证 → 字段渲染 → 写盘（沙箱外跑）

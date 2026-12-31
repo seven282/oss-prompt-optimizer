@@ -89,6 +89,7 @@
     "prepublishOnly": "npm run build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json",
     "check:client": "tsc -p tsconfig.client.json",
+   "check:dist-tags": "node scripts/check-dist-tags.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage && node scripts/check-coverage.mjs",
     "test:watch": "vitest",

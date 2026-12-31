@@ -82,6 +82,32 @@ describe('workflow hardening contract', () => {
     expect(ci).toContain("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}")
   })
 
+describe('dist-tag watch contract', () => {
+  const watch = readFileSync(join(root, '.github/workflows/dist-tag-watch.yml'), 'utf8')
+  const manifestFull = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+    scripts?: Record<string, string>
+  }
+
+  it('wires the scheduled check through the package script and pinned actions', () => {
+    expect(watch).toContain('schedule:')
+    expect(watch).toContain('workflow_dispatch:')
+    expect(manifestFull.scripts?.['check:dist-tags']).toBe('node scripts/check-dist-tags.mjs')
+    expect(watch).toContain('run: node scripts/check-dist-tags.mjs')
+    const usesRe = new RegExp('uses: (\\S+)@(\\S+) # (v\\S+)', 'g')
+    for (const [, action, ref, version] of [...watch.matchAll(usesRe)]) {
+      expect(ref, `${action} must be pinned to a full SHA`).toMatch(/^[0-9a-f]{40}$/)
+      expect(version, `${action} version comment`).toBeTruthy()
+    }
+  })
+
+  it('gates only on tags the manifest range can ever cover — reverse control', () => {
+    // A stable-tag style comparator would make the tuple test vacuous; lock
+    // the script to the same-tuple rule the manifest contract relies on.
+    const script = readFileSync(join(root, 'scripts/check-dist-tags.mjs'), 'utf8')
+    expect(script).toContain("split('||')")
+    expect(script).toContain("replace(/-.*$/, '')")
+  })
+});
   it('pins every action to a full SHA with a version comment', () => {
     const uses = [...ci.matchAll(/uses:\s*(\S+)@(\S+)(?:\s+#\s*(v\S+))?/g)]
     expect(uses.length).toBeGreaterThan(0)

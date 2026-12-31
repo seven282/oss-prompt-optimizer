@@ -19,6 +19,7 @@ pnpm preflight        # 门禁 P1–P12；P11 需 --browser-e2e 追加（真浏�
 pnpm eval:grader      # 单独跑 P10：构建产物上的判官 + 金标集去污染/校准 + 择优/反馈反向控制自检（166 项）
 pnpm e3               # 一次性 Profile 验收：安装 → 启动 → 卸载（须在沙箱外跑）
 pnpm e4               # 设置面真浏览器验收：换证 → 字段渲染 → 写盘（须在沙箱外跑）
+pnpm check:dist-tags  # 巡检 npm dist-tags（`latest` 不在 engines.dsh 即失败；CI 周三定时跑）
 pnpm check:docs       # 文档门禁 P12：语言对标题/互链、链接、脚本名、术语、行宽、单一事实源（提示级；--strict 时阻断，CI 用）
 pnpm check:format     # 零依赖格式检查：尾随空白 / 末尾换行 / tab 缩进（不是 linter，见下）
 ```

@@ -1,0 +1,23 @@
+name: Dist-tag watch
+
+on:
+  schedule:
+    # Wednesday, offset from the Monday CI / artifact-cleanup runs.
+    - cron: '43 4 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare npm dist-tags of @deepseek-ai/dsh with the declared range
+        # No dependency install: the script only reads package.json and talks
+        # to the registry, so it runs on the runner's preinstalled Node.
+        run: node scripts/check-dist-tags.mjs

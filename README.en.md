@@ -342,6 +342,7 @@ pnpm test:coverage    # coverage gate: src >=95% on all four dimensions + per-fi
 pnpm run build        # tsc -p tsconfig.build.json + copy-client (client.js -> lib/client.js)
 pnpm check:docs --strict   # docs gate (blocking in CI; advisory as preflight P12)
 pnpm check:format     # zero-dependency format check (trailing whitespace / final newline / tab indent)
+pnpm check:dist-tags  # watch npm dist-tags against the declared dsh range (needs network)
 pnpm preflight        # gates P1-P12; P11 needs --browser-e2e (real browser, outside the sandbox)
 pnpm e3               # disposable-profile acceptance: install → start → uninstall (outside the sandbox)
 pnpm e4               # settings surface in a real browser: handshake → fields → write-through (outside the sandbox)

@@ -27,6 +27,10 @@
 - 清单与文档同步：`README`（中英）、`docs/compatibility`（中英）、
   `AGENTS.md`、`SECURITY.md` 的声明范围与已验证版本列表追加 `0.4.0-rc.2`；
   `tests/manifest-contract` / `tests/ci-compat-contract` 补对应断言。
+- **dist-tag 巡检（P2）**：新增 `scripts/check-dist-tags.mjs` 与每周三定时
+  `dist-tag-watch` workflow——比对 npm `dist-tags` 与 `engines.dsh` 范围，
+  `latest` 不再被同元组子句覆盖即失败并在 step summary 给出补版指引；
+  `next`/`alpha` 仅报告不门禁。契约测试锁住 workflow 动作 pin 与脚本接线。
 
 ## [1.14.4] - 2026-12-24
 
