@@ -343,7 +343,7 @@ describe('/optimize --stats flag', () => {
       text: 'OPTIMIZE_STATS:TOKENS:0|INPUT:0|CALLS:0|LASTMSCALL:0|LOCAL:0|REFINED:0|REALIN:0|REALOUT:0|REALCALLS:0|CACHER:0|CACHEW:0|USAGECALLS:0'
         + '|SELRUNS:0|SELGAINS:0|SELCAND:0|SELCHOSEN:0|SELSCORE:0|SELGATE:0'
         + '|FBSESSIONS:0|FBPOS:0|FBNEG:0|FBBIAS:0'
-        + '|ENHRUNS:0|ENHANS:0'
+        + '|ENHRUNS:0|ENHANS:0|ENHUND:0'
         + '|MODEL:|PROVIDER:|EFFORT:',
     })
     await optimize(commands).handler(invocation('帮我写周报'))
@@ -444,7 +444,7 @@ function statsFixture(over: Partial<OptimizeStats> = {}): OptimizeStats {
     reasoningTokens: 3,
     lastRunUsage: { calls: 2, inputTokens: 20, outputTokens: 80, cacheReadTokens: 5, cacheWriteTokens: 0, reasoningTokens: 3 },
     lastRunRoute: { provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'high' },
-    enhanceRuns: 1, enhanceAnswered: 1,
+    enhanceRuns: 1, enhanceAnswered: 1, enhanceUndone: 0,
     selectRuns: 2, selectGains: 1, lastSelectCandidates: 3, lastSelectChosen: 2,
     lastSelectScore: 0.9, lastSelectGate: 3,
     feedbackSessions: 1, feedbackPositive: 3, feedbackNegative: 1, feedbackBiasApplied: -0.1,
@@ -680,6 +680,46 @@ describe('/optimize-eval branch matrix', () => {
       kind: 'success',
       text: 'EVAL_BASELINE:SET:n/a|CASES:2',
     })
+  })
+
+  it('ab-compare: missing labels, success and regression gate', async () => {
+    const { commands, service } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = evalCommand(commands)
+    expect(await handler(invocation('ab-compare'))).toMatchObject({ kind: 'error', text: expect.stringContaining('用法: /optimize-eval ab-compare') })
+    vi.spyOn(service, 'findEvalRun').mockReturnValue(evalRunFixture())
+    const cmp = comparisonFixture()
+    const pass = await handler(invocation('ab-compare a b')) as { kind: string; text: string }
+    expect(pass.kind).toBe('success')
+    expect(pass.text).toContain('EVAL_AB')
+    vi.spyOn(service, 'compareEvalRuns').mockReturnValue({
+      verdict: 'b-worse', gate: 'fail', delta: -0.3, pairedDelta: -0.3,
+      wins: 1, losses: 3, ties: 0, pairedCases: 4, fingerprintsDiffer: true,
+    })
+    const fail = await handler(invocation('ab-compare a b')) as { kind: string; text: string }
+    expect(fail.kind).toBe('error')
+  })
+
+  it('ab --variant: accepts local/select and rejects malformed values', async () => {
+    const { commands, service } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = evalCommand(commands)
+    const abCmp: import('../src/eval.js').EvalAbComparison = {
+      verdict: 'b-better', gate: 'pass', delta: 0.05, pairedDelta: 0.05,
+      wins: 3, losses: 1, ties: 0, pairedCases: 4, fingerprintsDiffer: true,
+    }
+    vi.spyOn(service, 'runEvalAb').mockResolvedValue({
+      a: evalRunFixture(),
+      b: evalRunFixture({ label: 'variant' }),
+      comparison: abCmp,
+    })
+    const okLocal = await handler(invocation('ab --variant local:on')) as { kind: string; text: string }
+    expect(okLocal.kind).toBe('success')
+    expect(okLocal.text).toContain('EVAL_AB')
+    const okSelect = await handler(invocation('ab --variant select:3')) as { kind: string; text: string }
+    expect(okSelect.kind).toBe('success')
+    expect(await handler(invocation('ab --variant local:bad'))).toMatchObject({ kind: 'error' })
+    expect(await handler(invocation('ab --variant select:99'))).toMatchObject({ kind: 'error' })
+    expect(await handler(invocation('ab --variant nope'))).toMatchObject({ kind: 'error' })
+    expect(await handler(invocation('ab --variant select:3 --all label-x'))).toMatchObject({ kind: 'success' })
   })
 
   it('rejects an unknown sub-command with the usage line', async () => {
@@ -940,6 +980,42 @@ describe('/optimize --client protocol (batch 3)', () => {
     const selResult = await selHandler.handler(client({ op: 'optimize', runId: 'sel1', draft: '帮我写个脚本' })) as { kind: string; text: string }
     expect(selResult.kind).toBe('success')
     expect(selResult.text).toMatch(/^OPTIMIZE_RESULT:PREVIEW=[01]\nSEL=\{"chosenIndex":[01],"reason":"[a-z-]+","mode":"pointwise","eligible":\d,"candidates":2,"matches":\[\]\}\n/)
+  })
+
+  it('--enhance uses the English copy on an English host', async () => {
+    const { commands } = makeService(() => textStream(FOUR_SECTIONS), { ...DEFAULT_CONFIG, metaPromptLanguage: '英文' })
+    const handler = commands.find((c) => c.name === 'optimize')!
+    const result = await handler.handler(invocation('--enhance')) as { kind: string; text: string }
+    expect(result.text).toContain('no project profile yet')
+  })
+
+  it('enhance-undo op records the adoption-inverse counter', async () => {
+    const { service, commands } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = commands.find((c) => c.name === 'optimize')!
+    const undo = await handler.handler(client({ op: 'enhance-undo', runId: 'u1' })) as { kind: string; text: string }
+    expect(undo).toMatchObject({ kind: 'success', text: 'ENHANCE_UNDO:OK' })
+    const stats = await handler.handler(invocation('--stats')) as { kind: string; text: string }
+    expect(stats.text).toContain('ENHUND:1')
+    expect(service.getStats().enhanceRuns).toBe(0) // undo alone never counts as a run
+  })
+
+  it('--enhance prints the persisted profile lines and clear wipes them', async () => {
+    const { service, commands } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = commands.find((c) => c.name === 'optimize')!
+    const empty = await handler.handler(invocation('--enhance')) as { kind: string; text: string }
+    expect(empty.text).toContain('暂无项目画像')
+    service.recordEnhanceUndo() // keep the fixture count meaningful below
+    // seed via the public surface: buildEnhanceContext equivalent — drive once through enhance profile persistence
+    const profiled = makeService(() => textStream(FOUR_SECTIONS), { ...DEFAULT_CONFIG, enhanceMode: 'full' })
+    const profiledHandler = profiled.commands.find((c) => c.name === 'optimize')!
+    await profiledHandler.handler(client({ op: 'optimize', runId: 'p1', draft: '帮我写个脚本' }))
+    const shown = await profiledHandler.handler(invocation('--enhance')) as { kind: 'success' | 'error'; text: string }
+    expect(shown.kind).toBe('success')
+    expect(shown.text).toMatch(/^OPTIMIZE_PROFILE:\n/)
+    const cleared = await profiledHandler.handler(invocation('--enhance clear')) as { kind: string; text: string }
+    expect(cleared.text).toContain('project profile cleared')
+    const afterClear = await profiledHandler.handler(invocation('--enhance')) as { kind: string; text: string }
+    expect(afterClear.text).toContain('暂无项目画像')
   })
 
   it('carries the ENHANCE header when the pipeline ran enhanced, and none when off', async () => {

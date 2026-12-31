@@ -5,7 +5,7 @@
  * 1.14.60 CI miss (94.44% on push) that shipped before the gate was re-run.
  */
 import { describe, expect, it } from 'vitest'
-import { buildProjectProfile, profileBlock } from '../src/profile.js'
+import { buildProjectProfile, profileBlock, sanitizeProfile } from '../src/profile.js'
 import { buildClarifyCards } from '../src/clarify.js'
 import { buildEnhanceContext } from '../src/enhance.js'
 
@@ -111,6 +111,27 @@ describe('profile/clarify — remaining branch outcomes', () => {
     const cards = buildClarifyCards('写个方案', 5, false)
     const format = cards.find((card) => card.question.includes('格式'))
     expect(format?.defaultAnswer).toBe('简洁结构化文本')
+  })
+})
+
+describe('sanitizeProfile', () => {
+  it('rejects non-objects and empties; crops and filters entries', () => {
+    expect(sanitizeProfile(null)).toBeNull()
+    expect(sanitizeProfile('x')).toBeNull()
+    expect(sanitizeProfile({})).toBeNull()
+    const profile = sanitizeProfile({
+      stack: ['x'.repeat(50)],
+      terms: [42, 'ok', ''],
+      conventions: [],
+    })
+    expect(profile!.stack[0]).toHaveLength(40)
+    expect(profile!.terms).toEqual(['ok'])
+    expect(profile!.conventions).toEqual([])
+  })
+
+  it('keeps a fully valid profile intact', () => {
+    const profile = sanitizeProfile({ stack: ['python'], terms: ['cordis'], conventions: ['c'] })
+    expect(profile).toEqual({ stack: ['python'], terms: ['cordis'], conventions: ['c'] })
   })
 })
 

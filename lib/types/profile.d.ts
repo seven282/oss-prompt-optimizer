@@ -43,6 +43,12 @@ export declare function buildProjectProfile(signals: ProfileSignals, limits?: {
     minTermHits?: number;
 }): ProjectProfile | null;
 /**
+ * Sanitize an untrusted persisted profile (hand-edited state file): keep only
+ * string arrays, crop entries, enforce the caps. Anything invalid → `null`
+ * (loading is best-effort; repair, never throw).
+ */
+export declare function sanitizeProfile(raw: unknown): ProjectProfile | null;
+/**
  * Render the `{{项目画像}}` block. The caller fences it as pure data; the conflict
  * rule (instruction wins) is stated inside the block so it survives custom
  * templates that keep the placeholder but move it.

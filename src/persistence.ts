@@ -23,6 +23,7 @@ import type { OptimizeStats } from './optimizer.js'
 import type { EvalRun } from './eval.js'
 import { parseLearningState, type LearningState } from './learning.js'
 import { parseHistoryEntries, type PromptHistoryEntry } from './history.js'
+import { sanitizeProfile, type ProjectProfile } from './profile.js'
 
 /** Schema version — bump when the on-disk shape changes (old files ignored). */
 export const PERSIST_VERSION = 1
@@ -67,6 +68,12 @@ export interface PersistData {
    * present only when the user enabled `historyEnabled`; same 0600 file.
    */
   promptHistory?: PromptHistoryEntry[]
+  /**
+   * Last extracted project profile (enhanceMode stage one, additive). Only
+   * the deterministic stack/terms/conventions lists - never instruction
+   * text. Present when a profile was extracted since the last clear.
+   */
+  enhanceProfile?: ProjectProfile | null
 }
 
 /** Serialize a state document to the on-disk JSON string. */
@@ -110,6 +117,7 @@ export function parseState(text: string): PersistData | null {
       // uses, so a truncated/corrupt posterior cannot crash plugin load.
       ...(raw.banditState !== undefined ? { banditState: parseLearningState(raw.banditState) } : {}),
       ...(raw.promptHistory !== undefined ? { promptHistory: parseHistoryEntries(raw.promptHistory) } : {}),
+      ...(raw.enhanceProfile !== undefined ? { enhanceProfile: sanitizeProfile(raw.enhanceProfile) } : {}),
     }
   } catch {
     return null

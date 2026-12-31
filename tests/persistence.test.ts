@@ -34,7 +34,7 @@ const STATS: OptimizeStats = {
   // The model the last run called (1.13.0); null after a run with no model call.
   lastRunRoute: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
   // Best-of-N selection + host feedback (1.12.0).
-    enhanceRuns: 1, enhanceAnswered: 1,
+    enhanceRuns: 1, enhanceAnswered: 1, enhanceUndone: 0,
   selectRuns: 2, selectGains: 1, lastSelectCandidates: 3, lastSelectChosen: 2,
   lastSelectScore: 0.88, lastSelectGate: 3, feedbackSessions: 1, feedbackPositive: 4,
   feedbackNegative: 1, feedbackBiasApplied: 0,
@@ -237,6 +237,21 @@ describe('persistence branch matrix', () => {
     expect(state?.evalBaseline).toBeNull()
     const legacy = parseState(JSON.stringify({ version: PERSIST_VERSION, stats: {}, episodes: [], events: [] }))
     expect(legacy?.evalRuns).toEqual([])
+  })
+
+  it('enhanceProfile: repairs garbage, keeps a valid snapshot, absent stays absent', () => {
+    const repaired = parseState(JSON.stringify({
+      version: PERSIST_VERSION, stats: {}, episodes: [], events: [],
+      enhanceProfile: { stack: ['py', 7], terms: 'nope', conventions: null },
+    }))
+    expect(repaired?.enhanceProfile).toEqual({ stack: ['py'], terms: [], conventions: [] })
+    const valid = parseState(JSON.stringify({
+      version: PERSIST_VERSION, stats: {}, episodes: [], events: [],
+      enhanceProfile: { stack: ['python'], terms: ['cordis'], conventions: ['c'] },
+    }))
+    expect(valid?.enhanceProfile).toEqual({ stack: ['python'], terms: ['cordis'], conventions: ['c'] })
+    const absent = parseState(JSON.stringify({ version: PERSIST_VERSION, stats: {}, episodes: [], events: [] }))
+    expect(absent?.enhanceProfile).toBeUndefined()
   })
 
   it('reports a failed write instead of throwing', () => {

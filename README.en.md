@@ -136,6 +136,10 @@ takes effect. Then pick any entry point:
 - **Arena comparison** — with `selectCandidates > 1` the preview card shows a candidate
   comparison: adopted index, reason (challenger won / baseline kept / only eligible) and per-match
   pairwise verdicts; counts and verdicts only, never judge reasoning.
+- **Persisted profile** — the project profile persists in state.json (0600); the settings
+  panel can view and clear it, and it survives restarts. `/optimize --enhance [clear]` mirrors it.
+- **Undo = adoption inverse** — hitting ↺ after an enhanced write-back reports one `enhance-undo`;
+  `/optimize --stats` gains ENHUND (undo rate is the adoption-rate inverse).
 - **Adoption signal (stage three)** — `/optimize --stats` gains ENHRUNS / ENHANS: enhanced runs and
   answered clarifying cards, the server-side proxy for enhancement engagement.
 - **Host feedback signal** — reads the host's `messageFeedback` (human thumbs up/down) and turns it
@@ -230,6 +234,7 @@ Flags for `/optimize`:
 | `--select` | The last selection's candidate count, winner and score (with a hint on enabling it) |
 | `--feedback` | Host feedback counts and the temperature bias |
 | `--insights` | This session's learning insights (task-type distribution, preferred configs, success rate) |
+| `--enhance [clear]` | The persisted project profile (stack / recurring terms / conventions; `clear` wipes it) |
 | `--history [fav\|show <n>\|clear]` | History / favorites (needs `historyEnabled`; no raw text stored by default) |
 | `--favorite [n]` | Favorite/unfavorite a history entry (latest by default) |
 

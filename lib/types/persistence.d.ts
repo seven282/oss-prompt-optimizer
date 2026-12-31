@@ -19,6 +19,7 @@ import type { OptimizeStats } from './optimizer.js';
 import type { EvalRun } from './eval.js';
 import { type LearningState } from './learning.js';
 import { type PromptHistoryEntry } from './history.js';
+import { type ProjectProfile } from './profile.js';
 /** Schema version — bump when the on-disk shape changes (old files ignored). */
 export declare const PERSIST_VERSION = 1;
 /** Upper bound on persisted episodes. */
@@ -61,6 +62,12 @@ export interface PersistData {
      * present only when the user enabled `historyEnabled`; same 0600 file.
      */
     promptHistory?: PromptHistoryEntry[];
+    /**
+     * Last extracted project profile (enhanceMode stage one, additive). Only
+     * the deterministic stack/terms/conventions lists - never instruction
+     * text. Present when a profile was extracted since the last clear.
+     */
+    enhanceProfile?: ProjectProfile | null;
 }
 /** Serialize a state document to the on-disk JSON string. */
 export declare function serializeState(data: PersistData): string;

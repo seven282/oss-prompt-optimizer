@@ -1,3 +1,18 @@
+/**
+ * Enhancement pipeline stage one (`enhanceMode`, 默认 off): deterministic glue
+ * between the project profile and the clarifying cards.
+ *
+ * `clarify` attaches chip-style clarifying cards (question + candidate answers
+ * + default) to the result; `full` additionally injects the `{{项目画像}}`
+ * block — stack / recurring terms / adopted conventions extracted from
+ * referenced files, session history and current conventions — and a structured
+ * report of what was applied, so a UI can show "this enhancement added …".
+ * Everything here is zero-model-call and deterministic: the block costs
+ * nothing, never hallucinates, and is fenced upstream as pure data.
+ *
+ * @module enhance
+ */
+import { type ProjectProfile } from './profile.js';
 import { type ClarifyCard } from './clarify.js';
 /** What the enhancement actually applied to this run. */
 export interface EnhanceReport {
@@ -12,6 +27,8 @@ export interface EnhanceReport {
 export interface EnhanceContext {
     /** Rendered `{{项目画像}}` block; `''` when no signals produced a profile. */
     readonly profileBlock: string;
+    /** The raw extracted profile, or `null` (persisted for the panel display). */
+    readonly profile: ProjectProfile | null;
     /** Chip-style clarifying cards (may be empty for a fully specified input). */
     readonly cards: readonly ClarifyCard[];
     /** Structured summary for the result payload. */

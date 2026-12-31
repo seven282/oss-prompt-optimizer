@@ -187,6 +187,10 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
           return clientError(OptimizeErrorCode.EMPTY_INPUT, 'prompt-optimize: 请提供要优化的指令')
         }
         result = await service.optimize(draft, shared)
+      } else if (payload.op === 'enhance-undo') {
+        // Stage three (#6): undo after an enhanced write-back — adoption inverse.
+        service.recordEnhanceUndo()
+        return { kind: 'success', text: 'ENHANCE_UNDO:OK' }
       } else {
         return clientError(OptimizeErrorCode.UNKNOWN, 'prompt-optimize: unknown client op')
       }
@@ -264,7 +268,7 @@ ${text}`
           : `MODEL:${route.model}|PROVIDER:${route.provider}|EFFORT:${route.reasoningEffort ?? ''}`
         return {
           kind: 'success',
-          text: `OPTIMIZE_STATS:TOKENS:${stats.lastOutputTokens}|INPUT:${stats.lastInputTokens}|CALLS:${stats.lastRunCalls}|LASTMSCALL:${stats.lastCallMs}|LOCAL:${stats.local}|REFINED:${stats.refined}|${real}|CACHER:${stats.cacheReadTokens}|CACHEW:${stats.cacheWriteTokens}|USAGECALLS:${stats.usageCalls}|${select}|${feedback}|ENHRUNS:${stats.enhanceRuns}|ENHANS:${stats.enhanceAnswered}|${model}`,
+          text: `OPTIMIZE_STATS:TOKENS:${stats.lastOutputTokens}|INPUT:${stats.lastInputTokens}|CALLS:${stats.lastRunCalls}|LASTMSCALL:${stats.lastCallMs}|LOCAL:${stats.local}|REFINED:${stats.refined}|${real}|CACHER:${stats.cacheReadTokens}|CACHEW:${stats.cacheWriteTokens}|USAGECALLS:${stats.usageCalls}|${select}|${feedback}|ENHRUNS:${stats.enhanceRuns}|ENHANS:${stats.enhanceAnswered}|ENHUND:${stats.enhanceUndone}|${model}`,
         }
       }
 
@@ -321,6 +325,23 @@ ${text}`
           return { kind: 'success', text: metaLanguageToken(service.getMetaPromptLanguage()) }
         }
         return { kind: 'error', text: 'prompt-optimize: 用法 /optimize --language auto | 中文 | 英文 | status' }
+      }
+
+      // --- Flag: --enhance (stage five #5: project profile visibility) ---
+      if (raw.startsWith('--enhance')) {
+        const arg = raw.replace(/^--enhance\s*/, '').trim()
+        if (arg === 'clear') {
+          service.clearProjectProfile()
+          return { kind: 'success', text: 'prompt-optimize: 项目画像已清除 / project profile cleared' }
+        }
+        const en = service.getMetaPromptLanguage() === 'en'
+        const lines = service.projectProfileLines(en)
+        if (lines.length === 0) {
+          return { kind: 'success', text: en
+            ? 'prompt-optimize: no project profile yet — it is extracted when enhanceMode=full runs with signals (files/history).'
+            : 'prompt-optimize: 暂无项目画像——enhanceMode=full 且有信号（文件/历史）时会自动提取。' }
+        }
+        return { kind: 'success', text: `OPTIMIZE_PROFILE:\n${lines.join('\n')}` }
       }
 
       // --- Flag: --auto ---

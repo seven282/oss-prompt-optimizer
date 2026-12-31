@@ -253,6 +253,13 @@ describe('batch5 branch coverage: pure layers', () => {
     expect(matchesShortcut({ key: 'x', ctrlKey: true }, parseShortcut('ctrl+x'.replace('x', 'k')), false)).toBe(false)
   })
 
+  it('cap overflow with all-favorite entries leaves the list unchanged', () => {
+    const fav = (n: number) => ({ ...makeHistoryEntry('optimize', 'in' + n, 'out' + n, n), favorite: true })
+    const entries = [fav(1), fav(2), fav(3)]
+    const extra = makeHistoryEntry('optimize', 'in4', 'out4', 4)
+    expect(appendHistory(entries, extra, 2)).toEqual(entries)
+  })
+
   it('folds same-input re-optimizations into versions and sanitizes persisted ones', () => {
     const first = makeHistoryEntry('optimize', '同一个输入', '第一版产出', Date.now())
     let entries = appendHistory([], first, 50)

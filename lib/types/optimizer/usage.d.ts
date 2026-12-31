@@ -45,6 +45,8 @@ export interface OptimizeStats {
     enhanceRuns: number;
     /** Enhanced runs whose clarifying cards came back answered (engagement). */
     enhanceAnswered: number;
+    /** Undo (↺) clicks after an enhanced write-back (adoption inverse). */
+    enhanceUndone: number;
     /** Local zero-token template renders (1.5.6, 观测). */
     local: number;
     /** Local renders refined by a cheap LLM call (1.6.1 `hybrid`, 观测). */

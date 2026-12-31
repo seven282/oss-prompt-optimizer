@@ -85,7 +85,7 @@ window.__ModuleLoader__.load({
       'field.autoOptimize': '自动优化（前缀触发）', 'field.autoAdapt': '自迭代学习（越用越好用）',
       'field.provider': '模型 provider（空 = 跟随宿主默认）', 'field.model': '模型 model（与 provider 成对）',
       'field.timeoutMs': '单次调用超时 timeoutMs（毫秒）', 'field.contextMaxMessages': '上下文条数上限（0 = 不采集）',
-      'field.contextMaxTokens': '上下文 token 预算（0 = 不截断）', 'field.previewBeforeWrite': '写回前预览（diff 确认后才写回）', 'field.shortcutOptimize': '优化快捷键（mod+shift+o，空/none 关闭）', 'field.historyEnabled': '历史/收藏（默认关，开启后原文存本机）', 'field.enhanceMode': '增强管线（澄清卡 + 项目画像）', 'opt.enhOff': '关闭', 'opt.enhClarify': '澄清卡', 'opt.enhFull': '完整（含项目画像）', 'enhance.applied': '本次增强应用了：{items}', 'action.uiLocale': '界面语言', 'uiLocale.auto': '跟随宿主', 'uiLocale.set': '界面语言已切换为：{mode}（仅影响本插件面板）', 'sel.summary': '候选对照：采纳 {chosen}/{total}（{reason}，{mode}）', 'sel.gain': '候选胜出', 'sel.baseline': '保留基线', 'sel.onlyEligible': '仅存合格候选', 'sel.modePairwise': '两两对比', 'sel.modePointwise': '逐个评分', 'sel.match': '  #{holder} ↔ #{challenger}：{outcome}', 'sel.matchWon': '挑战者胜（双序一致）', 'sel.matchKept': '持有者保持', 'action.clearHistory': '清除历史', 'action.clearHistoryConfirm': '再点一次确认清除历史', 'history.cleared': '历史已清除', 'shortcut.invalid': '快捷键非法或与浏览器保留组合冲突，未保存：', 'preview.favorite': '收藏', 'preview.favorited': '已收藏（需先开启历史）',
+      'field.contextMaxTokens': '上下文 token 预算（0 = 不截断）', 'field.previewBeforeWrite': '写回前预览（diff 确认后才写回）', 'field.shortcutOptimize': '优化快捷键（mod+shift+o，空/none 关闭）', 'field.historyEnabled': '历史/收藏（默认关，开启后原文存本机）', 'field.enhanceMode': '增强管线（澄清卡 + 项目画像）', 'opt.enhOff': '关闭', 'opt.enhClarify': '澄清卡', 'opt.enhFull': '完整（含项目画像）', 'enhance.applied': '本次增强应用了：{items}', 'action.uiLocale': '界面语言', 'uiLocale.auto': '跟随宿主', 'uiLocale.set': '界面语言已切换为：{mode}（仅影响本插件面板）', 'sel.summary': '候选对照：采纳 {chosen}/{total}（{reason}，{mode}）', 'sel.gain': '候选胜出', 'sel.baseline': '保留基线', 'sel.onlyEligible': '仅存合格候选', 'sel.modePairwise': '两两对比', 'sel.modePointwise': '逐个评分', 'sel.match': '  #{holder} ↔ #{challenger}：{outcome}', 'sel.matchWon': '挑战者胜（双序一致）', 'sel.matchKept': '持有者保持', 'action.profile': '项目画像', 'action.profileClear': '清除画像', 'profile.cleared': '已清除', 'action.clearHistory': '清除历史', 'action.clearHistoryConfirm': '再点一次确认清除历史', 'history.cleared': '历史已清除', 'shortcut.invalid': '快捷键非法或与浏览器保留组合冲突，未保存：', 'preview.favorite': '收藏', 'preview.favorited': '已收藏（需先开启历史）',
       'opt.plain': '纯文本（最省 token）', 'opt.rtg': '三要素标签', 'opt.sections': '四段结构',
       'opt.full': '完整（角色/任务/目标）', 'opt.minimal': '精简', 'opt.balanced': '均衡', 'opt.fast': '快速（省时，跳过部分校验）',
       'opt.localOff': '关闭（默认，LLM 优化）', 'opt.localOn': '开启', 'opt.hybrid': '混合',
@@ -157,7 +157,7 @@ window.__ModuleLoader__.load({
       'field.autoOptimize': 'Auto-optimize (prefix trigger)', 'field.autoAdapt': 'Self-iteration learning',
       'field.provider': 'Model provider (empty = follow host default)', 'field.model': 'Model id (pair with provider)',
       'field.timeoutMs': 'Per-call timeout timeoutMs (ms)', 'field.contextMaxMessages': 'Context message cap (0 = collect none)',
-      'field.contextMaxTokens': 'Context token budget (0 = no truncation)', 'field.previewBeforeWrite': 'Preview before write-back (confirm the diff first)', 'field.shortcutOptimize': 'Optimize shortcut (mod+shift+o, empty/none disables)', 'field.historyEnabled': 'History / favorites (off by default; stores raw text locally)', 'field.enhanceMode': 'Enhancement pipeline (clarify cards + project profile)', 'opt.enhOff': 'Off', 'opt.enhClarify': 'Clarify cards', 'opt.enhFull': 'Full (with project profile)', 'enhance.applied': 'This enhancement applied: {items}', 'action.uiLocale': 'UI language', 'uiLocale.auto': 'follow host', 'uiLocale.set': 'UI language set to: {mode} (this plugin panel only)', 'sel.summary': 'Candidate comparison: adopted {chosen}/{total} ({reason}, {mode})', 'sel.gain': 'challenger won', 'sel.baseline': 'baseline kept', 'sel.onlyEligible': 'only eligible candidate', 'sel.modePairwise': 'pairwise', 'sel.modePointwise': 'pointwise', 'sel.match': '  #{holder} vs #{challenger}: {outcome}', 'sel.matchWon': 'challenger won (both orders)', 'sel.matchKept': 'holder kept', 'action.clearHistory': 'Clear history', 'action.clearHistoryConfirm': 'Click again to confirm clearing history', 'history.cleared': 'History cleared', 'shortcut.invalid': 'Invalid or browser-reserved shortcut, not saved: ', 'preview.favorite': 'Favorite', 'preview.favorited': 'Favorited (history must be enabled)',
+      'field.contextMaxTokens': 'Context token budget (0 = no truncation)', 'field.previewBeforeWrite': 'Preview before write-back (confirm the diff first)', 'field.shortcutOptimize': 'Optimize shortcut (mod+shift+o, empty/none disables)', 'field.historyEnabled': 'History / favorites (off by default; stores raw text locally)', 'field.enhanceMode': 'Enhancement pipeline (clarify cards + project profile)', 'opt.enhOff': 'Off', 'opt.enhClarify': 'Clarify cards', 'opt.enhFull': 'Full (with project profile)', 'enhance.applied': 'This enhancement applied: {items}', 'action.uiLocale': 'UI language', 'uiLocale.auto': 'follow host', 'uiLocale.set': 'UI language set to: {mode} (this plugin panel only)', 'sel.summary': 'Candidate comparison: adopted {chosen}/{total} ({reason}, {mode})', 'sel.gain': 'challenger won', 'sel.baseline': 'baseline kept', 'sel.onlyEligible': 'only eligible candidate', 'sel.modePairwise': 'pairwise', 'sel.modePointwise': 'pointwise', 'sel.match': '  #{holder} vs #{challenger}: {outcome}', 'sel.matchWon': 'challenger won (both orders)', 'sel.matchKept': 'holder kept', 'action.profile': 'Project profile', 'action.profileClear': 'Clear profile', 'profile.cleared': 'cleared', 'action.clearHistory': 'Clear history', 'action.clearHistoryConfirm': 'Click again to confirm clearing history', 'history.cleared': 'History cleared', 'shortcut.invalid': 'Invalid or browser-reserved shortcut, not saved: ', 'preview.favorite': 'Favorite', 'preview.favorited': 'Favorited (history must be enabled)',
       'opt.plain': 'Plain text (fewest tokens)', 'opt.rtg': 'Role/Task/Goal labels', 'opt.sections': 'Four sections',
       'opt.full': 'Full (role/task/goal)', 'opt.minimal': 'Minimal', 'opt.balanced': 'Balanced', 'opt.fast': 'Fast (skips some checks)',
       'opt.localOff': 'Off (default, LLM optimize)', 'opt.localOn': 'On', 'opt.hybrid': 'Hybrid',
@@ -813,6 +813,12 @@ window.__ModuleLoader__.load({
                   return
                 }
                 inputActions.setDraft(undo.original)
+                // Stage three (#6): an undo right after an enhanced write-back
+                // is the adoption inverse — report best-effort, never block.
+                if (enhance !== null) {
+                  executeCommand(props.sessionId, '/optimize --client ' + JSON.stringify({ op: 'enhance-undo' }), [])
+                    .catch(function () { /* adoption signal is best-effort */ })
+                }
                 setUndo(null)
                 setUndoArmed(false)
                 setAnnounce(t('announce.restored'))
@@ -1351,6 +1357,26 @@ window.__ModuleLoader__.load({
                 } catch (error) { /* storage unavailable: the toggle stays session-local */ }
                 setStatusText(t('uiLocale.set', { mode: next === null ? t('uiLocale.auto') : next }))
               } }, t('action.uiLocale') + ': ' + (uiLocalePref() === null ? t('uiLocale.auto') : uiLocalePref())),
+              React.createElement('button', { className: 'po-status-toggle', onClick: function () {
+                var sessionId = getSessionId()
+                if (sessionId === undefined) { setStatusText(t('status.unknown.session')); return }
+                executeCommand(sessionId, '/optimize --enhance', [])
+                  .then(function (response) {
+                    var result = resultOf(response)
+                    setStatusText(result && typeof result.text === 'string' ? result.text.replace(/^STATUS_OK\n?/, '') : t('status.fetch.failed'))
+                  })
+                  .catch(function (err) { setStatusText(t('status.fetch.failed') + (err instanceof Error ? err.message : String(err))) })
+              } }, t('action.profile')),
+              React.createElement('button', { className: 'po-status-toggle', onClick: function () {
+                var sessionId = getSessionId()
+                if (sessionId === undefined) { setStatusText(t('status.unknown.session')); return }
+                executeCommand(sessionId, '/optimize --enhance clear', [])
+                  .then(function (response) {
+                    var result = resultOf(response)
+                    setStatusText(result && typeof result.text === 'string' ? result.text : t('status.fetch.failed'))
+                  })
+                  .catch(function (err) { setStatusText(t('status.fetch.failed') + (err instanceof Error ? err.message : String(err))) })
+              } }, t('action.profileClear')),
               React.createElement('button', { className: 'po-reset', type: 'button', disabled: !canEdit, onClick: clearAllFields }, t('action.reset')),
               React.createElement('button', { className: 'po-reset', type: 'button', onClick: function () {
                 if (!clearArmed) { setClearArmed(true); flashSaved(t('action.clearHistoryConfirm')); return }

@@ -106,6 +106,28 @@ export function buildProjectProfile(
 }
 
 /**
+ * Sanitize an untrusted persisted profile (hand-edited state file): keep only
+ * string arrays, crop entries, enforce the caps. Anything invalid → `null`
+ * (loading is best-effort; repair, never throw).
+ */
+export function sanitizeProfile(raw: unknown): ProjectProfile | null {
+  if (raw === null || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const pick = (value: unknown, cap: number): string[] =>
+    Array.isArray(value)
+      ? value
+          .filter((item): item is string => typeof item === 'string' && item.length > 0)
+          .map((item) => (item.length > 40 ? item.slice(0, 40) : item))
+          .slice(0, cap)
+      : []
+  const stack = pick(record.stack, 5)
+  const terms = pick(record.terms, 10)
+  const conventions = pick(record.conventions, 4)
+  if (stack.length === 0 && terms.length === 0 && conventions.length === 0) return null
+  return { stack, terms, conventions }
+}
+
+/**
  * Render the `{{项目画像}}` block. The caller fences it as pure data; the conflict
  * rule (instruction wins) is stated inside the block so it survives custom
  * templates that keep the placeholder but move it.

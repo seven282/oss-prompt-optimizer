@@ -59,6 +59,7 @@ import { fenceData } from './fence.js'
 import { expandReferences, hasReferenceToken, type ReferenceExpansion } from './references.js'
 import { buildClarifyingQuestions, clarifyAnswersBlock } from './clarify.js'
 import { buildEnhanceContext, type EnhanceContext } from './enhance.js'
+import { sanitizeProfile, type ProjectProfile } from './profile.js'
 import { missingVariables, scanVariables, variableDiagnosis } from './variables.js'
 import { appendHistory, makeHistoryEntry, toggleFavorite, type PromptHistoryEntry } from './history.js'
 import { validateShortcut } from './shortcut.js'
@@ -294,6 +295,8 @@ export class PromptOptimizerService extends Service {
     enhanceRuns: 0,
     /** Enhanced runs whose clarifying cards came back answered (engagement). */
     enhanceAnswered: 0,
+    /** Undo (↺) clicks after an enhanced write-back — the adoption inverse. */
+    enhanceUndone: 0,
     /** Local zero-token template renders (1.5.6, 观测). */
     local: 0,
     /** Local renders refined by a cheap LLM call (1.6.1 `hybrid`, 观测). */
@@ -376,6 +379,12 @@ export class PromptOptimizerService extends Service {
    * parameter through every early return.
    */
   private lastEnhance: EnhanceContext | undefined
+  /**
+   * Last extracted project profile (阶段五 #5): persisted via state.json so the
+   * settings panel can show what the enhancement pipeline knows about the
+   * project even before the next run. Deterministic lists only.
+   */
+  private projectProfile: ProjectProfile | null = null
   /** Debounce timer for state persistence. */
   private persistTimer: ReturnType<typeof setTimeout> | undefined
   /** Pending state captured at debounce time. */
@@ -432,6 +441,7 @@ export class PromptOptimizerService extends Service {
       this.evalRuns = loaded.evalRuns.slice(-PERSIST_MAX_EVAL_RUNS)
       this.evalBaseline = loaded.evalBaseline
       this.promptHistory = loaded.promptHistory ?? []
+      this.projectProfile = sanitizeProfile(loaded.enhanceProfile ?? null)
       this.episodes.clear()
       for (const ep of loaded.episodes) {
         this.episodes.push({ input: '', ...ep } as Episode)
@@ -531,6 +541,7 @@ export class PromptOptimizerService extends Service {
       evalBaseline: this.evalBaseline,
       banditState: this.learningState,
       promptHistory: this.promptHistory,
+      enhanceProfile: this.projectProfile,
     }
   }
 
@@ -798,6 +809,32 @@ export class PromptOptimizerService extends Service {
       out.enhanceReport = { ...enhance.report, applied: [...enhance.report.applied] }
     }
     return out
+  }
+
+  /**
+   * Stage three (#6): the user hit ↺ right after an enhanced write-back —
+   * the adoption inverse. Best-effort by protocol; a failed report only
+   * undercounts.
+   */
+  recordEnhanceUndo(): void {
+    this.stats.enhanceUndone++
+  }
+
+  /** The persisted project profile, as display lines (`[]` when none). */
+  projectProfileLines(en: boolean): string[] {
+    const profile = this.projectProfile
+    if (profile === null) return []
+    const lines: string[] = []
+    if (profile.stack.length > 0) lines.push((en ? 'Stack: ' : '技术栈：') + profile.stack.join(', '))
+    if (profile.terms.length > 0) lines.push((en ? 'Recurring terms: ' : '高频术语：') + profile.terms.join(', '))
+    if (profile.conventions.length > 0) lines.push((en ? 'Conventions: ' : '既有约定：') + profile.conventions.join('; '))
+    return lines
+  }
+
+  /** Forget the persisted project profile (panel button / `--enhance clear`). */
+  clearProjectProfile(): void {
+    this.projectProfile = null
+    this.schedulePersist()
   }
 
   /** The configured context-gathering bounds (messages / tokens). */
@@ -2403,6 +2440,11 @@ export class PromptOptimizerService extends Service {
     this.lastEnhance = enhanceMode === 'off'
       ? undefined
       : this.buildEnhance(input, options, enhanceMode, metaLanguage === 'en', report)
+    if (this.lastEnhance !== undefined && this.lastEnhance.profile !== null) {
+      // Stage five (#5): keep the snapshot visible across restarts.
+      this.projectProfile = this.lastEnhance.profile
+      this.schedulePersist()
+    }
     // Host feedback bias (1.12.0 P1-B): judgments the human filed on this
     // session's messages shift the sampling temperature slightly. Applied
     // BEFORE selection so candidate 0 (the baseline the winner must beat) is

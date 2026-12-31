@@ -117,6 +117,12 @@ export declare class PromptOptimizerService extends Service {
      * parameter through every early return.
      */
     private lastEnhance;
+    /**
+     * Last extracted project profile (阶段五 #5): persisted via state.json so the
+     * settings panel can show what the enhancement pipeline knows about the
+     * project even before the next run. Deterministic lists only.
+     */
+    private projectProfile;
     /** Debounce timer for state persistence. */
     private persistTimer;
     /** Pending state captured at debounce time. */
@@ -220,6 +226,16 @@ export declare class PromptOptimizerService extends Service {
      * supplied with this call suppress new questions.
      */
     private attachBatch4;
+    /**
+     * Stage three (#6): the user hit ↺ right after an enhanced write-back —
+     * the adoption inverse. Best-effort by protocol; a failed report only
+     * undercounts.
+     */
+    recordEnhanceUndo(): void;
+    /** The persisted project profile, as display lines (`[]` when none). */
+    projectProfileLines(en: boolean): string[];
+    /** Forget the persisted project profile (panel button / `--enhance clear`). */
+    clearProjectProfile(): void;
     /** The configured context-gathering bounds (messages / tokens). */
     contextConfig(): {
         maxMessages: number;

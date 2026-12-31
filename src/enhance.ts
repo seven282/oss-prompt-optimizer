@@ -29,6 +29,8 @@ export interface EnhanceReport {
 export interface EnhanceContext {
   /** Rendered `{{项目画像}}` block; `''` when no signals produced a profile. */
   readonly profileBlock: string
+  /** The raw extracted profile, or `null` (persisted for the panel display). */
+  readonly profile: ProjectProfile | null
   /** Chip-style clarifying cards (may be empty for a fully specified input). */
   readonly cards: readonly ClarifyCard[]
   /** Structured summary for the result payload. */
@@ -78,6 +80,7 @@ export function buildEnhanceContext(
   }
   return {
     profileBlock: block,
+    profile,
     cards,
     report: { mode, profileApplied: profile !== null, applied },
   }

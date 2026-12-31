@@ -94,6 +94,10 @@ dsh plugin --profile web remove oss-prompt-optimizer
   同一输入重新优化自动折叠旧产出为收藏版本（上限 5）；设置页可手动切换面板界面语言（跟随宿主/中文/英文）。
 - **Arena 对照** — `selectCandidates > 1` 时预览卡顶部显示候选对照：采纳序号、
   原因（胜出/保留基线/仅存合格）与两两对比逐场判决；只展示计数与判决，不携带判官理由。
+- **画像落库可见** — 项目画像随 state.json（0600）持久化，设置页高级区可查看/清除，
+  重启不丢；`/optimize --enhance [clear]` 同口径。
+- **撤销即采纳反向信号** — 增强写回后点 ↺ 会回传一次 `enhance-undo`，`/optimize --stats` 新增
+  ENHUND 计数（撤销率 = 采纳率反向指标）。
 - **采纳信号（阶段三）** — `/optimize --stats` 新增 ENHRUNS/ENHANS：增强运行数与澄清卡被回答数，
   作为「增强被参与」的采纳率观测口径。
 - **宿主反馈信号** — 读宿主自带的 `messageFeedback`（人工点赞/点踩）折算成**温度偏置**（负面 ≥50% → +0.1，≤20% → −0.1，样本 <3 不生效）。它评判的是**过去的回答**，
@@ -157,6 +161,7 @@ dsh plugin --profile web remove oss-prompt-optimizer
 | `--select` | 上次择优的候选数、胜者与分数（未开启时说明如何开启） |
 | `--feedback` | 宿主反馈计数与温度偏置 |
 | `--insights` | 当前会话的学习洞察（任务类型分布、偏好配置、成功率） |
+| `--enhance [clear]` | 已落库的项目画像（技术栈/高频术语/既有约定；`clear` 清除） |
 | `--history [fav\|show <编号>\|clear]` | 历史/收藏（需开启 `historyEnabled`，默认不存原文） |
 | `--favorite [编号]` | 收藏/取消收藏一条历史（默认最近一条） |
 
