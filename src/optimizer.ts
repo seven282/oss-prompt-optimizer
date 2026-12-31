@@ -58,6 +58,7 @@ import { buildLocalTemplate, buildRefinePrompt, goalAnchorsScore, localTemplateG
 import { fenceData } from './fence.js'
 import { expandReferences, hasReferenceToken, type ReferenceExpansion } from './references.js'
 import { buildClarifyingQuestions, clarifyAnswersBlock } from './clarify.js'
+import { buildEnhanceContext, type EnhanceContext } from './enhance.js'
 import { missingVariables, scanVariables, variableDiagnosis } from './variables.js'
 import { appendHistory, makeHistoryEntry, toggleFavorite, type PromptHistoryEntry } from './history.js'
 import { validateShortcut } from './shortcut.js'
@@ -364,6 +365,13 @@ export class PromptOptimizerService extends Service {
    * restart would be a report about a run nobody can inspect.
    */
   private lastSelection: SelectionSummary | undefined
+  /**
+   * The current run's enhancement context (stage one). Kept on the service —
+   * like `lastSelection` — so the wrapper can attach cards/report to the
+   * result after the inner pipeline finishes, without threading yet another
+   * parameter through every early return.
+   */
+  private lastEnhance: EnhanceContext | undefined
   /** Debounce timer for state persistence. */
   private persistTimer: ReturnType<typeof setTimeout> | undefined
   /** Pending state captured at debounce time. */
@@ -760,7 +768,8 @@ export class PromptOptimizerService extends Service {
       }
     }
     const answered = (options.clarifyAnswers ?? []).some((answer) => answer.trim().length > 0)
-    const clarify = options.clarify ?? (options.isolated === true ? false : this.config.clarifyQuestions === true)
+    const enhanceActive = (options.enhanceMode ?? this.config.enhanceMode) !== 'off' && options.isolated !== true
+    const clarify = options.clarify ?? (options.isolated === true ? false : (this.config.clarifyQuestions === true || enhanceActive))
     if (clarify && !answered) {
       const questions = buildClarifyingQuestions(
         instruction,
@@ -768,6 +777,15 @@ export class PromptOptimizerService extends Service {
         this.resolveMetaLanguage(instruction) === 'en',
       )
       if (questions.length > 0) out.clarifyingQuestions = questions
+    }
+    // Stage one: the chips variant + the structured report ride along whenever
+    // the pipeline ran enhanced (`this.lastEnhance` is reset per run in
+    // `optimizeInner`); answered runs keep the cards so the UI can show what
+    // was asked, but the questions themselves stay suppressed.
+    const enhance = this.lastEnhance
+    if (enhance !== undefined && options.isolated !== true) {
+      if (enhance.cards.length > 0) out.clarifyCards = enhance.cards.map((card) => ({ ...card }))
+      out.enhanceReport = { ...enhance.report, applied: [...enhance.report.applied] }
     }
     return out
   }
@@ -788,7 +806,7 @@ export class PromptOptimizerService extends Service {
   }
 
   /** The per-call prompt-build context (config fields + resolved language + optional context). */
-  private promptContext(metaLanguage: MetaLanguage, context?: string, compact = false): PromptBuildContext {
+  private promptContext(metaLanguage: MetaLanguage, context?: string, compact = false, projectProfileBlock?: string): PromptBuildContext {
     return {
       outputStyle: this.config.outputStyle,
       extraInstructions: this.config.extraInstructions,
@@ -801,7 +819,37 @@ export class PromptOptimizerService extends Service {
       builtinExamples: this.config.builtinExamples,
       compact,
       sceneRefEnabled: this.config.sceneRefEnabled,
+      ...(projectProfileBlock !== undefined && projectProfileBlock !== '' ? { projectProfileBlock } : {}),
     }
+  }
+
+  /**
+   * Build the enhancement context (stage one) for one run. Signals: the run's
+   * expanded `@file` references, recent session instructions (opt-in history,
+   * capped) and the non-default output style as an adopted convention. All
+   * deterministic, zero model calls.
+   */
+  private buildEnhance(
+    input: string,
+    options: OptimizeOptions,
+    mode: 'clarify' | 'full',
+    en: boolean,
+    report?: ReferenceExpansion,
+  ): EnhanceContext {
+    const historyInputs = this.promptHistory
+      .slice(-20)
+      .map((entry) => entry.input)
+    const files = (report?.expanded ?? [])
+      .filter((entry) => entry.kind === 'file')
+      .map((entry) => entry.ref)
+    const adoptedConventions = this.config.outputStyle !== 'plain'
+      ? [`${en ? 'output style' : '输出形态'}: ${this.config.outputStyle}`]
+      : []
+    return buildEnhanceContext(input, mode, en, this.config.clarifyMaxQuestions, {
+      files,
+      historyInputs,
+      adoptedConventions,
+    })
   }
 
   /**
@@ -2210,12 +2258,12 @@ export class PromptOptimizerService extends Service {
   async optimize(rawInput: string, options: OptimizeOptions = {}): Promise<OptimizeResult> {
     const prepared = this.prepareInstruction(rawInput, options)
     const result = await this.withRunDeadline(prepared.options, (signal) =>
-      this.optimizeInner(prepared.text, { ...prepared.options, signal }, (prepared.report?.expanded.length ?? 0) > 0))
+      this.optimizeInner(prepared.text, { ...prepared.options, signal }, (prepared.report?.expanded.length ?? 0) > 0, prepared.report))
     return this.attachBatch4(result, rawInput, options, prepared.report)
   }
 
   /** The optimization pipeline proper; see {@link optimize} for the wrapper. */
-  private async optimizeInner(rawInput: string, options: OptimizeOptions = {}, referencesExpanded = false): Promise<OptimizeResult> {
+  private async optimizeInner(rawInput: string, options: OptimizeOptions = {}, referencesExpanded = false, report?: ReferenceExpansion): Promise<OptimizeResult> {
     // A new run invalidates the previous selection report immediately: a cache
     // hit or a local render does no selection, and leaving the old summary in
     // place would attribute one run's decision to another.
@@ -2337,6 +2385,14 @@ export class PromptOptimizerService extends Service {
     const profile = !isolated && options.sessionId !== undefined ? this.mergeSessionGoal(baseProfile, options.sessionId) : baseProfile
     const brief = this.focusBriefFor(input, profile, scanVariables(input), metaLanguage)
     this.emitStart('optimize', rawInput, profile, isolated)
+    // Enhancement pipeline stage one (`enhanceMode`, default off): build the
+    // deterministic project-profile block + clarifying cards BEFORE the cache
+    // key so the cached base system and the actual call carry the identical
+    // block. `off` (or isolated runs) keeps the pipeline byte-identical.
+    const enhanceMode = isolated ? 'off' : (options.enhanceMode ?? this.config.enhanceMode)
+    this.lastEnhance = enhanceMode === 'off'
+      ? undefined
+      : this.buildEnhance(input, options, enhanceMode, metaLanguage === 'en', report)
     // Host feedback bias (1.12.0 P1-B): judgments the human filed on this
     // session's messages shift the sampling temperature slightly. Applied
     // BEFORE selection so candidate 0 (the baseline the winner must beat) is
@@ -2361,7 +2417,7 @@ export class PromptOptimizerService extends Service {
     let cacheKey: string | undefined
     if (this.config.cacheEnabled && !isolated) {
       preResolvedRoute = this.resolveRoute()
-      const baseSystem = buildOptimizeSystem(this.promptContext(metaLanguage, options.context, compactTier), input, outputLanguage, undefined, profile)
+      const baseSystem = buildOptimizeSystem(this.promptContext(metaLanguage, options.context, compactTier, this.lastEnhance?.profileBlock), input, outputLanguage, undefined, profile)
       cacheKey = this.cacheKeyFor(
         preResolvedRoute,
         this.withFocusBrief(this.withSenseNeeds(baseSystem, senseNeeds, metaLanguage), brief, metaLanguage),
@@ -2404,7 +2460,7 @@ export class PromptOptimizerService extends Service {
     const buildSystem = (outputLanguage: string, diagnosis?: string): string =>
       this.withFocusBrief(
         this.withSenseNeeds(
-          buildOptimizeSystem(this.promptContext(metaLanguage, options.context, compactTier), input, outputLanguage, diagnosis, profile),
+          buildOptimizeSystem(this.promptContext(metaLanguage, options.context, compactTier, this.lastEnhance?.profileBlock), input, outputLanguage, diagnosis, profile),
           senseNeeds,
           metaLanguage,
         ),
@@ -2651,6 +2707,10 @@ export class PromptOptimizerService extends Service {
     // A run starts here too: clear the previous run's model identity (1.13.0).
     this.runState.route = undefined
     this.runState.learning = undefined
+    // Iteration does not run the enhancement pipeline yet (the iterate
+    // template has no {{项目画像}} slot), so a stale context from a previous
+    // optimize must never leak into an iterate result.
+    this.lastEnhance = undefined
     this.reportProgress(options, 'analyzing')
     try {
       assertInput(lastOptimized)

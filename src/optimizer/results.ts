@@ -124,6 +124,12 @@ export interface OptimizeOptions {
   /** Per-call output-language override. */
   outputLanguage?: string
   /**
+   * Per-call enhancement-pipeline override (stage one). Absent → the
+   * `enhanceMode` config value applies. `'off'` keeps every output
+   * byte-identical to the legacy pipeline.
+   */
+  enhanceMode?: 'off' | 'clarify' | 'full'
+  /**
    * Optional conversation context (background reference only). The caller
    * gathers and bounds it (e.g. `gatherConversationContext`); the service
    * injects it into the meta-prompt as the `{{上下文信息}}` block. Absent
@@ -265,6 +271,19 @@ export interface OptimizeResult {
    * names the default already applied, so ignoring them is a valid path.
    */
   clarifyingQuestions?: string[]
+  /**
+   * Chip-style clarifying cards (enhancement pipeline stage one): each
+   * question with candidate answers inferred from session signals plus the
+   * default applied when unanswered. Present only when `enhanceMode` is
+   * active. Answers ride back via `OptimizeOptions.clarifyAnswers`.
+   */
+  clarifyCards?: { question: string; options: readonly string[]; defaultAnswer: string }[]
+  /**
+   * Structured summary of what the enhancement applied (enhancement pipeline
+   * stage one): mode, whether a project profile was injected and the labels
+   * of the applied fields. Present only when `enhanceMode` is active.
+   */
+  enhanceReport?: { mode: 'clarify' | 'full'; profileApplied: boolean; applied: readonly string[] }
   /**
    * Reference-expansion report (batch 4): what expanded and what was
    * rejected with its reason. Metadata only — never the expanded

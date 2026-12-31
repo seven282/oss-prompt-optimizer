@@ -83,6 +83,7 @@
 | `referenceTotalMaxBytes` | int ≥1 | `65536` | 一次展开全部引用的总字节上限（令牌边界）；超限的后续引用拒绝 |
 | `clarifyQuestions` | boolean | `false` | 优化结果附带澄清问题（见下）；不阻塞优化本身 |
 | `clarifyMaxQuestions` | int 1–5 | `3` | 最多附带的问题数 |
+| `enhanceMode` | `off`/`clarify`/`full` | `off` | 增强管线阶段一：`clarify` 附澄清卡（问题 + 候选答案 chips + 未答默认值）；`full` 另注入 `{{项目画像}}`（从 `@file` 与会话历史确定性提取技术栈/术语/约定，零模型调用）并附 `enhanceReport` 变更报告；`off` 输出与旧管线逐字一致 |
 
 **隐私与令牌边界（引用展开）**：
 

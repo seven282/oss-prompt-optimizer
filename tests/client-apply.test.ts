@@ -981,7 +981,7 @@ const CORE_FIELDS = [
   'outputStyle', 'situationProfileLevel', 'contextAware', 'cacheEnabled',
   'optimizationProfile', 'localTemplate', 'autoOptimize', 'autoAdapt',
   'provider', 'model', 'timeoutMs', 'contextMaxMessages', 'contextMaxTokens',
-  'previewBeforeWrite', 'shortcutOptimize', 'historyEnabled',
+  'previewBeforeWrite', 'shortcutOptimize', 'historyEnabled', 'enhanceMode',
 ] as const
 
 /** A node from the shim's `createElement` output. */

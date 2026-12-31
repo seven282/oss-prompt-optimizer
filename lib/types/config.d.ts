@@ -475,6 +475,17 @@ export interface Config {
     /** Most clarifying questions attached to one result. */
     clarifyMaxQuestions: number;
     /**
+     * Enhancement pipeline stage one (default `'off'`): enrich an instruction
+     * from the user's own project context instead of static templates alone.
+     * `'clarify'` attaches chip-style clarifying cards (question + candidate
+     * answers + default) to the result; `'full'` additionally injects the
+     * deterministic `{{项目画像}}` block (stack / recurring terms / adopted
+     * conventions, extracted from referenced files, session history and
+     * preferences) and attaches a structured enhance report. `'off'` keeps
+     * every output byte-identical to the legacy pipeline.
+     */
+    enhanceMode: 'off' | 'clarify' | 'full';
+    /**
      * Keyboard shortcut for the ✨ button (batch 5), e.g. `mod+shift+o`
      * (`mod` = Cmd on macOS, Ctrl elsewhere). `''`/`none` disables it.
      * Invalid or browser-reserved specs never bind (see `shortcut.ts`).
@@ -515,7 +526,7 @@ export interface Config {
  * The list mirrors the client's `PO_FIELDS` (the core switches on the plugin's
  * own settings page); `tests/client-apply.test.ts` asserts the two stay aligned.
  */
-export declare const LIVE_CONFIG_KEYS: readonly ['outputStyle', 'situationProfileLevel', 'contextAware', 'cacheEnabled', 'optimizationProfile', 'localTemplate', 'autoOptimize', 'autoAdapt', 'provider', 'model', 'timeoutMs', 'contextMaxMessages', 'contextMaxTokens', 'previewBeforeWrite', 'shortcutOptimize', 'historyEnabled'];
+export declare const LIVE_CONFIG_KEYS: readonly ['outputStyle', 'situationProfileLevel', 'contextAware', 'cacheEnabled', 'optimizationProfile', 'localTemplate', 'autoOptimize', 'autoAdapt', 'provider', 'model', 'timeoutMs', 'contextMaxMessages', 'contextMaxTokens', 'previewBeforeWrite', 'shortcutOptimize', 'historyEnabled', 'enhanceMode'];
 /**
  * Loader schema: validates configuration and fills defaults at plugin load.
  * Invalid configuration fails the load loudly (harness convention).

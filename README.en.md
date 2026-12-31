@@ -124,7 +124,12 @@ takes effect. Then pick any entry point:
 - **Focus Brief (opt-in)** — with `focusBrief: true`, goal / constraints / must-keeps /
   unknowns are distilled into a deterministic checklist appended to the role document, and retry
   diagnoses become a numbered repair plan; zero extra calls, off leaves the prompt byte-identical.
-- **Host feedback signal** — reads the host's `messageFeedback` (human thumbs up/down) and turns it
+- **Enhancement pipeline (enhanceMode, off by default)** — `clarify` attaches chip-style clarifying
+  cards (question + clickable candidate answers + applied default); `full` also injects a **project
+  profile**: stack / recurring terms / adopted conventions extracted deterministically from `@file`
+  references and session history (zero model calls, pure data, instruction wins on conflict), plus
+  an enhanceReport listing what the enhancement applied.
+**Host feedback signal** — reads the host's `messageFeedback` (human thumbs up/down) and turns it
   into a **temperature bias** (≥50% negative → +0.1, ≤20% → −0.1, no effect below 3 samples). It
   judges **past answers**, so it only biases and states why — it never poses as a quality score.
 

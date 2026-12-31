@@ -162,7 +162,7 @@ export declare function isCompactInstruction(input: string): boolean;
  * @param level - optional injection budget for the situation block
  *   (`'off'`/`'minimal'`/`'full'`); `undefined` behaves as `'full'`.
  */
-export declare function buildOptimizePrompt(input: string, language?: string, extraInstructions?: string, examples?: readonly PromptExample[], outputStyle?: 'sections' | 'plain' | 'role-task-goal', metaLanguage?: MetaLanguage, diagnosis?: string, templates?: TemplateSet, context?: string, taskType?: TaskType, maxOutputTokens?: number, profile?: SituationProfile, level?: SituationProfileLevel, builtinExamples?: boolean, compact?: boolean, sceneRefEnabled?: boolean): string;
+export declare function buildOptimizePrompt(input: string, language?: string, extraInstructions?: string, examples?: readonly PromptExample[], outputStyle?: 'sections' | 'plain' | 'role-task-goal', metaLanguage?: MetaLanguage, diagnosis?: string, templates?: TemplateSet, context?: string, taskType?: TaskType, maxOutputTokens?: number, profile?: SituationProfile, level?: SituationProfileLevel, builtinExamples?: boolean, compact?: boolean, sceneRefEnabled?: boolean, projectProfileBlock?: string): string;
 /**
  * Fill a previously optimized prompt and a new requirement into the iteration
  * meta-prompt. Shares the same tuning blocks and `metaLanguage` selection as
@@ -187,4 +187,4 @@ export declare function buildOptimizePrompt(input: string, language?: string, ex
  * @param level - optional injection budget for the situation block
  *   (`'off'`/`'minimal'`/`'full'`); `undefined` behaves as `'full'`.
  */
-export declare function buildIteratePrompt(lastResult: string, instruction: string, language?: string, extraInstructions?: string, examples?: readonly PromptExample[], outputStyle?: 'sections' | 'plain' | 'role-task-goal', metaLanguage?: MetaLanguage, diagnosis?: string, templates?: TemplateSet, context?: string, taskType?: TaskType, maxOutputTokens?: number, profile?: SituationProfile, drift?: GoalDrift, level?: SituationProfileLevel, builtinExamples?: boolean, compact?: boolean, sceneRefEnabled?: boolean): string;
+export declare function buildIteratePrompt(lastResult: string, instruction: string, language?: string, extraInstructions?: string, examples?: readonly PromptExample[], outputStyle?: 'sections' | 'plain' | 'role-task-goal', metaLanguage?: MetaLanguage, diagnosis?: string, templates?: TemplateSet, context?: string, taskType?: TaskType, maxOutputTokens?: number, profile?: SituationProfile, drift?: GoalDrift, level?: SituationProfileLevel, builtinExamples?: boolean, compact?: boolean, sceneRefEnabled?: boolean, projectProfileBlock?: string): string;

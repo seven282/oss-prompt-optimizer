@@ -423,7 +423,7 @@ const LEGACY_PLAIN_LINES: readonly string[] = [
 /** Every slot the renderer fills: tuning blocks, shape rule, data slots. */
 const KNOWN_SLOTS: readonly string[] = [
   '{{形态规则}}', '{{输出结构}}', '{{自查}}', '{{语言规则}}', '{{额外要求}}',
-  '{{任务类型}}', '{{长度预算}}', '{{情境画像}}', '{{诊断反馈}}', '{{示例}}', '{{变量保真}}',
+  '{{任务类型}}', '{{长度预算}}', '{{情境画像}}', '{{项目画像}}', '{{诊断反馈}}', '{{示例}}', '{{变量保真}}',
   '{{上下文信息}}', '{{原始指令}}', '{{上次结果}}', '{{迭代指令}}',
 ]
 
@@ -853,6 +853,8 @@ interface MetaBlocks {
   taskType: string
   length: string
   situation: string
+  /** The deterministic project-profile block (`''` when `enhanceMode` is off). */
+  projectProfile: string
   variables: string
 }
 
@@ -876,6 +878,7 @@ function metaBlocks(
   compact?: boolean,
   sceneRefEnabled?: boolean,
   draftVariables: readonly string[] = [],
+  projectProfileBlock?: string,
 ): MetaBlocks {
   const en = metaLanguage === 'en'
   const pinned = language !== undefined && language !== 'auto' && language.length > 0
@@ -986,6 +989,7 @@ function metaBlocks(
     taskType: `${taskTypeBlock}${sceneRefBlock}`,
     length: lengthBlock,
     situation: situationBlock,
+    projectProfile: projectProfileBlock ?? '',
     variables: variableBlock(draftVariables, en),
   }
 }
@@ -1123,12 +1127,13 @@ export function buildOptimizePrompt(
   builtinExamples?: boolean,
   compact?: boolean,
   sceneRefEnabled?: boolean,
+  projectProfileBlock?: string,
 ): string {
   const template = metaLanguage === 'en' ? templates.optimizeEn : templates.optimizeZh
   const resolvedProfile = profile ?? buildSituationProfile(input, context)
   return renderTemplate(
     template,
-    metaBlocks(language, extraInstructions, examples, outputStyle, metaLanguage, diagnosis, context, taskType ?? resolvedProfile.task.type, maxOutputTokens, resolvedProfile, resolvedProfile.task.subtype, undefined, level, input, builtinExamples, compact, sceneRefEnabled, scanVariables(input)),
+    metaBlocks(language, extraInstructions, examples, outputStyle, metaLanguage, diagnosis, context, taskType ?? resolvedProfile.task.type, maxOutputTokens, resolvedProfile, resolvedProfile.task.subtype, undefined, level, input, builtinExamples, compact, sceneRefEnabled, scanVariables(input), projectProfileBlock),
     { '{{原始指令}}': fenceData(input, metaLanguage === 'en') },
   )
 }
@@ -1176,13 +1181,14 @@ export function buildIteratePrompt(
   builtinExamples?: boolean,
   compact?: boolean,
   sceneRefEnabled?: boolean,
+  projectProfileBlock?: string,
 ): string {
   const template = metaLanguage === 'en' ? templates.iterateEn : templates.iterateZh
   const resolvedProfile = profile ?? buildSituationProfile(instruction, context)
   const en = metaLanguage === 'en'
   return renderTemplate(
     template,
-    metaBlocks(language, extraInstructions, examples, outputStyle, metaLanguage, diagnosis, context, taskType ?? resolvedProfile.task.type, maxOutputTokens, resolvedProfile, resolvedProfile.task.subtype, drift, level, instruction, builtinExamples, compact, sceneRefEnabled, scanVariables(lastResult, instruction)),
+    metaBlocks(language, extraInstructions, examples, outputStyle, metaLanguage, diagnosis, context, taskType ?? resolvedProfile.task.type, maxOutputTokens, resolvedProfile, resolvedProfile.task.subtype, drift, level, instruction, builtinExamples, compact, sceneRefEnabled, scanVariables(lastResult, instruction), projectProfileBlock),
     { '{{上次结果}}': fenceData(lastResult, en), '{{迭代指令}}': fenceData(instruction, en) },
   )
 }

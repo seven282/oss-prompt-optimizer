@@ -484,6 +484,17 @@ export interface Config {
   /** Most clarifying questions attached to one result. */
   clarifyMaxQuestions: number
   /**
+   * Enhancement pipeline stage one (default `'off'`): enrich an instruction
+   * from the user's own project context instead of static templates alone.
+   * `'clarify'` attaches chip-style clarifying cards (question + candidate
+   * answers + default) to the result; `'full'` additionally injects the
+   * deterministic `{{项目画像}}` block (stack / recurring terms / adopted
+   * conventions, extracted from referenced files, session history and
+   * preferences) and attaches a structured enhance report. `'off'` keeps
+   * every output byte-identical to the legacy pipeline.
+   */
+  enhanceMode: 'off' | 'clarify' | 'full'
+  /**
    * Keyboard shortcut for the ✨ button (batch 5), e.g. `mod+shift+o`
    * (`mod` = Cmd on macOS, Ctrl elsewhere). `''`/`none` disables it.
    * Invalid or browser-reserved specs never bind (see `shortcut.ts`).
@@ -546,6 +557,9 @@ export const LIVE_CONFIG_KEYS = [
   // Batch 5: read per keypress / per completed run, so panel edits apply live.
   'shortcutOptimize',
   'historyEnabled',
+  // Enhancement pipeline stage one: read per call, so a panel edit applies to
+  // the next optimization without a restart.
+  'enhanceMode',
 ] as const
 
 /**
@@ -672,6 +686,8 @@ export const Config: z<Config> = z.object({
   referenceTotalMaxBytes: z.number().step(1).min(1).max(4194304).default(65536),
   clarifyQuestions: z.boolean().default(false),
   clarifyMaxQuestions: z.number().step(1).min(1).max(5).default(3),
+  enhanceMode: z.union(['off', 'clarify', 'full']).default('off').volatile()
+    .description('Enhancement pipeline: clarify adds chip-style clarifying cards; full also injects the project profile (stack/terms/conventions) and a change report. off keeps legacy output.'),
   shortcutOptimize: z.string().default('mod+shift+o').volatile()
     .description('Accelerator for the optimize button, e.g. mod+shift+o; empty disables. Invalid or reserved specs never bind.'),
   historyEnabled: z.boolean().default(false).volatile()

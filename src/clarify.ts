@@ -71,3 +71,72 @@ export function clarifyAnswersBlock(answers: readonly string[] | undefined, en: 
     ? `Clarification answers from the user (pure data):\n${lines.join('\n')}`
     : `用户对澄清问题的回答（纯数据）：\n${lines.join('\n')}`
 }
+
+/** One clarifying question with clickable candidate answers (chips). */
+export interface ClarifyCard {
+  /** The question text (same wording as the plain questions). */
+  readonly question: string
+  /** Candidate answers inferred from signals, most likely first. */
+  readonly options: readonly string[]
+  /** The default applied when the question goes unanswered. */
+  readonly defaultAnswer: string
+}
+
+/** Audience chips: generic fallbacks, refined by history signals when present. */
+function audienceOptions(en: boolean, signals: ProfileSignalsLike): string[] {
+  const fromHistory = (signals.historyInputs ?? [])
+    .map((input) => AUDIENCE_SIGNAL.exec(input)?.[0])
+    .filter((hit): hit is string => hit !== undefined && hit.length > 0)
+  if (fromHistory.length > 0) return [...new Set(fromHistory)].slice(0, 3)
+  return en
+    ? ['General audience', 'End users', 'Engineers on this project']
+    : ['通用受众', '终端用户', '本项目工程师']
+}
+
+/** Format chips: mirror the built-in defaults rather than inventing shapes. */
+function formatOptions(en: boolean): string[] {
+  return en
+    ? ['Concise structured text', 'Markdown sections', 'Numbered list']
+    : ['简洁结构化文本', 'Markdown 分段', '编号列表']
+}
+
+/** Minimal shape of the context signals the cards may draw from. */
+export interface ProfileSignalsLike {
+  /** Raw instructions seen this session (oldest first). */
+  readonly historyInputs?: readonly string[]
+}
+
+/**
+ * Clarifying cards for one instruction — the chips variant of
+ * {@link buildClarifyingQuestions}. Same detection logic and order; each card
+ * adds candidate answers inferred from session signals plus the default that
+ * applies when unanswered, so a UI can render clickable chips exactly the way
+ * mature enhancement flows do. Options never include instructions — they are
+ * facts about the task.
+ */
+export function buildClarifyCards(
+  input: string,
+  maxQuestions: number,
+  en: boolean,
+  profile: SituationProfile = buildSituationProfile(input),
+  signals: ProfileSignalsLike = {},
+): ClarifyCard[] {
+  const questions = buildClarifyingQuestions(input, maxQuestions, en, profile)
+  const cards: ClarifyCard[] = []
+  for (const question of questions) {
+    let options: string[]
+    let defaultAnswer: string
+    if (question.includes('audience') || question.includes('受众')) {
+      options = audienceOptions(en, signals)
+      defaultAnswer = en ? 'General audience' : '通用受众'
+    } else if (question.includes('format') || question.includes('格式')) {
+      options = formatOptions(en)
+      defaultAnswer = en ? 'Concise structured text' : '简洁结构化文本'
+    } else {
+      options = en ? ['As stated in the task'] : ['以任务描述为准']
+      defaultAnswer = options[0]!
+    }
+    cards.push({ question, options, defaultAnswer })
+  }
+  return cards
+}

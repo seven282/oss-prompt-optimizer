@@ -97,6 +97,7 @@ Without both, tokens are plain text.
 | `referenceTotalMaxBytes` | int ≥1 | `65536` | Total byte ceiling for one expansion (the token boundary); later references past it are rejected |
 | `clarifyQuestions` | boolean | `false` | Attach clarifying questions to the result (below); never blocks the optimization itself |
 | `clarifyMaxQuestions` | int 1–5 | `3` | Most questions attached |
+| `enhanceMode` | `off`/`clarify`/`full` | `off` | Enhancement pipeline stage one: `clarify` attaches chip-style clarifying cards (question + candidate answers + default); `full` also injects the `{{项目画像}}` block (stack/terms/conventions extracted deterministically from `@file` references and session history, zero model calls) and an `enhanceReport`; `off` keeps output byte-identical to the legacy pipeline |
 
 **Privacy and token boundaries (reference expansion)**:
 

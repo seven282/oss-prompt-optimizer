@@ -100,7 +100,7 @@ const DEFAULT_CONFIG: Config = {
   referenceFileMaxBytes: 32768,
   referenceTotalMaxBytes: 65536,
   clarifyQuestions: false,
-  clarifyMaxQuestions: 3, shortcutOptimize: 'mod+shift+o', historyEnabled: false, historyMaxEntries: 50,
+  clarifyMaxQuestions: 3, shortcutOptimize: 'mod+shift+o', historyEnabled: false, historyMaxEntries: 50, enhanceMode: 'off',
 }
 
 function makeHost() {

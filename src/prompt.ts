@@ -28,6 +28,11 @@ export interface PromptBuildContext {
   /** Whether to inject scene reference (role library + sub-topic templates).
    *  `false` disables it — saves ~200 input tokens per call. */
   sceneRefEnabled?: boolean
+  /**
+   * The rendered `{{项目画像}}` block (enhancement pipeline stage one);
+   * absent/empty keeps the prompt byte-identical to the legacy pipeline.
+   */
+  projectProfileBlock?: string
 }
 
 /** Build the system prompt for one `optimize` model call. Pure function. */
@@ -55,6 +60,7 @@ export function buildOptimizeSystem(
     ctx.builtinExamples,
     ctx.compact,
     ctx.sceneRefEnabled,
+    ctx.projectProfileBlock,
   )
 }
 
@@ -87,5 +93,6 @@ export function buildIterateSystem(
     ctx.builtinExamples,
     ctx.compact,
     ctx.sceneRefEnabled,
+    ctx.projectProfileBlock,
   )
 }

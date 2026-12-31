@@ -10,7 +10,7 @@ import { MaxTokensError, PROMPT_OPTIMIZER_TIMEOUT_CODE, PromptOptimizerService }
 import { renderOptimizeResult } from '../src/tool.js'
 import { GOLDEN_SET } from '../src/eval.js'
 
-const FOUR_SECTIONS = `## Role
+export const FOUR_SECTIONS = `## Role
 你是一名资深产品经理。
 
 ## Task
@@ -31,7 +31,7 @@ const THREE_SECTIONS = `## Role
 ## Context
 面向中小企业，预算有限。`
 
-const DEFAULT_CONFIG: Config = {
+export const DEFAULT_CONFIG: Config = {
   temperature: 0.2,
   maxTokens: 1200,
   maxRetries: 1,
@@ -110,11 +110,11 @@ const DEFAULT_CONFIG: Config = {
   referenceFileMaxBytes: 32768,
   referenceTotalMaxBytes: 65536,
   clarifyQuestions: false,
-  clarifyMaxQuestions: 3, shortcutOptimize: 'mod+shift+o', historyEnabled: false, historyMaxEntries: 50,
+  clarifyMaxQuestions: 3, shortcutOptimize: 'mod+shift+o', historyEnabled: false, historyMaxEntries: 50, enhanceMode: 'off',
 }
 
 /** Build a text-only chunk stream (delta-only, tolerated by BlockAssembler). */
-function textStream(text: string, finish: StreamChunk = { type: 'finish', reason: { kind: 'stop' } }): AsyncIterable<StreamChunk> {
+export function textStream(text: string, finish: StreamChunk = { type: 'finish', reason: { kind: 'stop' } }): AsyncIterable<StreamChunk> {
   return (async function* () {
     yield { type: 'text-delta', index: 0, text }
     yield finish
@@ -147,7 +147,7 @@ function usageStream(text: string, usage: TokenUsage): AsyncIterable<StreamChunk
   })()
 }
 
-interface CtxStub {
+export interface CtxStub {
   ctx: unknown
   streamCalls: GenerateOptions[]
   emitCalls: { name: string; payload: unknown }[]
@@ -160,7 +160,7 @@ interface CtxStub {
   feedbackResult?: unknown
 }
 
-function makeCtx(
+export function makeCtx(
   streams: AsyncIterable<StreamChunk>[] | ((options: GenerateOptions) => AsyncIterable<StreamChunk>),
   options?: { throwingEmit?: boolean },
 ): CtxStub {

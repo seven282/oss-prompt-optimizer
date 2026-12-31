@@ -110,6 +110,13 @@ export declare class PromptOptimizerService extends Service {
      * restart would be a report about a run nobody can inspect.
      */
     private lastSelection;
+    /**
+     * The current run's enhancement context (stage one). Kept on the service —
+     * like `lastSelection` — so the wrapper can attach cards/report to the
+     * result after the inner pipeline finishes, without threading yet another
+     * parameter through every early return.
+     */
+    private lastEnhance;
     /** Debounce timer for state persistence. */
     private persistTimer;
     /** Pending state captured at debounce time. */
@@ -224,6 +231,13 @@ export declare class PromptOptimizerService extends Service {
     private getEarlyStopThresholds;
     /** The per-call prompt-build context (config fields + resolved language + optional context). */
     private promptContext;
+    /**
+     * Build the enhancement context (stage one) for one run. Signals: the run's
+     * expanded `@file` references, recent session instructions (opt-in history,
+     * capped) and the non-default output style as an adopted convention. All
+     * deterministic, zero model calls.
+     */
+    private buildEnhance;
     /**
      * Goal-misalignment feedback injected into the next retry's `{{诊断反馈}}`
      * block (situation layer P0). Lists the goal/constraint labels that the
