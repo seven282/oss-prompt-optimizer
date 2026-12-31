@@ -2562,6 +2562,13 @@ export class PromptOptimizerService extends Service {
         this.candidateGateFor({}),
         (first, second) => this.compareCandidates(input, first, second, judgeRoute, options.signal),
       )
+      if (summary.matchesCapped) {
+        // The match budget (PAIRWISE_DEFAULT_MAX_MATCHES) stopped selection
+        // early: keep the conservative holder instead of burning more judge
+        // calls, and say so — silent truncation would look like the judge
+        // simply preferred the baseline.
+        this.ctx.logger?.warn?.('prompt-optimizer: pairwise selection stopped at the judge-call budget (matchesCapped) — the current holder stands')
+      }
       return this.finishSelection(input, count, usable, summary, options, cacheKey, route, fingerprint)
     }
     const scores = await scoreCandidates(candidates, this.candidateGateFor({}), {

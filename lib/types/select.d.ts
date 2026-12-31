@@ -113,6 +113,13 @@ export interface SelectionSummary {
     mode?: 'pointwise' | 'pairwise';
     /** Pairwise matches run (pairwise mode only), in decision order. */
     pairwise?: PairwiseMatch[];
+    /**
+     * `true` when selection stopped early because the match budget
+     * (the caller's `limits.maxMatches`, default {@link PAIRWISE_DEFAULT_MAX_MATCHES})
+     * ran out with challengers still untested. The conservative holder stands —
+     * the same semantics as a split verdict.
+     */
+    matchesCapped?: boolean;
     /** Every candidate's score, in input order. */
     scores: CandidateScore[];
     /** How many candidates passed the deterministic gate. */
@@ -218,6 +225,19 @@ export interface PairwiseMatch {
  * when the judge call failed or did not parse.
  */
 export type PairwiseCompareFn = (first: Candidate, second: Candidate) => Promise<'A' | 'B' | 'tie' | undefined>;
+/** Budget for the number of pairwise matches (each match = two compare calls). */
+export interface PairwiseLimits {
+    /** Hard stop on matches; `undefined` uses {@link PAIRWISE_DEFAULT_MAX_MATCHES}. */
+    maxMatches?: number;
+}
+/**
+ * Default match budget. Worst case for the documented candidate ceiling
+ * (`SELECT_MAX_CANDIDATES` = 5) is exactly 2·(N−1) = 8 matches, so the default
+ * only binds when king-of-the-hill chains stack up — the one shape the closed
+ * formula undersells. Stopping early keeps the conservative holder, matching
+ * a split verdict's semantics.
+ */
+export declare const PAIRWISE_DEFAULT_MAX_MATCHES = 8;
 /**
  * Pick a winner pairwise. Gates decide eligibility first, exactly as in
  * pointwise mode. Candidate 0 is the baseline when it passes the gate;
@@ -230,4 +250,4 @@ export type PairwiseCompareFn = (first: Candidate, second: Candidate) => Promise
  * Matches run sequentially: each verdict decides the next pairing, and the
  * count is bounded (at most `2·(N−1)` compare calls for N ≤ 5).
  */
-export declare function selectPairwise(candidates: readonly Candidate[], gate: CandidateGateFn, compare: PairwiseCompareFn): Promise<SelectionSummary>;
+export declare function selectPairwise(candidates: readonly Candidate[], gate: CandidateGateFn, compare: PairwiseCompareFn, limits?: PairwiseLimits): Promise<SelectionSummary>;

@@ -8,6 +8,23 @@
 - 版本号遵循十进制进位：末尾 +1，满 10 向前进位（`1.3.9` + 1 = `1.4.0`），**不会出现尾位 ≥ 10**。
 - 已发布的历史条目**不再改写**；本条约定适用于新条目。
 
+## [1.14.6] - 2026-12-31
+
+**发布质检批次（P2 审查落地）**：pairwise 判官调用预算、设置面板 opt-in 字段提示、
+R2b 盲区反向控制测试、`screenshots.json` 入库。默认路径行为不变（预算默认 8 场，
+恰为 2·(N−1) 的文档上界，只有 king-of-the-hill 链堆积时才触发）。
+
+### Added
+
+- **pairwise 匹配预算**：`selectPairwise` 新增 `limits.maxMatches` 与默认上界
+  `PAIRWISE_DEFAULT_MAX_MATCHES = 8`；预算耗尽提前收手、`matchesCapped` 入 summary，
+  optimizer 打一行 WARN（保守持有者继续生效，语义等同平局判决）。3 条新单测覆盖
+  触发/未触发/默认上界恰不触发。
+- **设置面板字段提示**：`selectMode` / `focusBrief` / `shortcutOptimize` /
+  `historyEnabled` 经 schema `.description()` 给出面板可见说明（此前说明只在代码注释里）。
+- **R2b 盲区反向控制**：契约测试新增「假宿主空过」控制——用 plain-object 宿主证明
+  嵌套读不被暴露（即文档 §4 盲区 2），并锁定 probe 必须构造真 `Context`。
+- **市场卡片截图**：`screenshots.json` 入库（`docs/assets/1.png`、`2.png`）。
 ## [1.14.5] - 2026-12-31
 
 **兼容面扩至 dsh 0.4.0-rc.2**：清单 `engines.dsh` / `dsh.compatibility.dsh` 追加

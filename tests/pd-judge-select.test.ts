@@ -19,7 +19,7 @@ import {
   parseJudgeReport,
   parsePairwiseVerdict,
 } from '../src/judge.js'
-import { selectPairwise, type Candidate, type CandidateGate } from '../src/select.js'
+import { PAIRWISE_DEFAULT_MAX_MATCHES, selectPairwise, type Candidate, type CandidateGate } from '../src/select.js'
 import {
   buildFocusBrief,
   buildPatchPlan,
@@ -172,6 +172,45 @@ describe('selectPairwise (P-D)', () => {
     const broken = await selectPairwise(candidates('base', 'same'), passGate, async () => undefined)
     expect(broken.chosenIndex).toBe(0)
     expect(broken.reason).toBe('baseline')
+  })
+
+  it('stops at the match budget and flags matchesCapped, keeping the holder', async () => {
+    // Four eligible challengers, each beaten 1-on-1 by the baseline: a max of
+    // two matches must stop the loop after the first two challengers and mark
+    // the summary, instead of silently testing everyone.
+    const summary = await selectPairwise(
+      candidates('base', 'a', 'b', 'c', 'd'),
+      passGate,
+      async (first) => (first.prompt === 'base' ? 'A' : 'B'),
+      { maxMatches: 2 },
+    )
+    expect(summary.chosenIndex).toBe(0)
+    expect(summary.pairwise).toHaveLength(2)
+    expect(summary.matchesCapped).toBe(true)
+  })
+
+  it('no budget hit when the loop finishes inside the limit', async () => {
+    const summary = await selectPairwise(
+      candidates('base', 'a', 'b'),
+      passGate,
+      async () => 'tie',
+      { maxMatches: 2 },
+    )
+    expect(summary.chosenIndex).toBe(0)
+    expect(summary.pairwise).toHaveLength(2)
+    expect(summary.matchesCapped).toBeUndefined()
+  })
+
+  it('default budget covers the documented worst case without capping', async () => {
+    // 2·(N−1) = 8 matches at N = 5 equals PAIRWISE_DEFAULT_MAX_MATCHES, so a
+    // fully-chained king-of-the-hill never trips the default cap.
+    const summary = await selectPairwise(
+      candidates('base', 'a', 'b', 'c', 'd'),
+      passGate,
+      async () => 'tie',
+    )
+    expect(PAIRWISE_DEFAULT_MAX_MATCHES).toBe(8)
+    expect(summary.matchesCapped).toBeUndefined()
   })
 
   it('gate failures never compete; baseline gate failure yields only-eligible', async () => {

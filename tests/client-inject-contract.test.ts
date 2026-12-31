@@ -1,4 +1,4 @@
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -424,6 +424,28 @@ describe('client half inject contract (R2 / R2b)', () => {
     const found = violationsOf(broken, kernel)
     expect(found).toHaveLength(1)
     expect(found[0]).toContain('client.js:3 reads the nested service "remote.commands"')
+  })
+
+  it('vacuity control — a plain-object fake host swallows the nested read, so the harness must stay on a real Context', () => {
+    // Compatibility doc §4, "盲区" #2: a host modelled as a plain object has
+    // no [symbols.tracker], so getTraceable returns the value untouched and a
+    // nested read like remote.commands never re-enters any gate — host-based
+    // assertions against such a fake pass vacuously. This control pins that
+    // fact in place AND that the probe above uses a real cordis Context, so
+    // the R2/R2b rules keep mirroring production behaviour.
+    const fakeHost = {
+      get: (name: string) => (name === 'remote' ? { commands: { list: () => [] } } : undefined),
+    }
+    let threw = false
+    try {
+      const remote = fakeHost.get('remote') as { commands: unknown }
+      void remote.commands
+    } catch {
+      threw = true
+    }
+    expect(threw, 'a fake host must NOT surface the nested read (that is the blind spot)').toBe(false)
+    // The probe must construct a real cordis Context, not a hand-rolled host.
+    expect(probeKernel.toString()).toMatch(/new\s+[\w$.]*Context\s*\(/) // import renames survive bundling
   })
 
   it('flags a nested service listed in inject', () => {

@@ -672,7 +672,9 @@ export const Config: z<Config> = z.object({
   referenceTotalMaxBytes: z.number().step(1).min(1).max(4194304).default(65536),
   clarifyQuestions: z.boolean().default(false),
   clarifyMaxQuestions: z.number().step(1).min(1).max(5).default(3),
-  shortcutOptimize: z.string().default('mod+shift+o').volatile(),
-  historyEnabled: z.boolean().default(false).volatile(),
+  shortcutOptimize: z.string().default('mod+shift+o').volatile()
+    .description('Accelerator for the optimize button, e.g. mod+shift+o; empty disables. Invalid or reserved specs never bind.'),
+  historyEnabled: z.boolean().default(false).volatile()
+    .description('Opt-in. Stores raw input+output per run (local state, 0600, capped) for /optimize --history; off stores nothing.'),
   historyMaxEntries: z.number().step(1).min(1).max(200).default(50),
 }) as unknown as z<Config>
