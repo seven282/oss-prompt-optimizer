@@ -253,6 +253,29 @@ describe('batch5 branch coverage: pure layers', () => {
     expect(matchesShortcut({ key: 'x', ctrlKey: true }, parseShortcut('ctrl+x'.replace('x', 'k')), false)).toBe(false)
   })
 
+  it('folds same-input re-optimizations into versions and sanitizes persisted ones', () => {
+    const first = makeHistoryEntry('optimize', '同一个输入', '第一版产出', Date.now())
+    let entries = appendHistory([], first, 50)
+    const second = makeHistoryEntry('optimize', '同一个输入', '第二版产出', Date.now() + 1)
+    entries = appendHistory(entries, second, 50)
+    expect(entries[entries.length - 1]?.versions).toEqual(['第一版产出'])
+    // identical output → no version growth
+    const third = makeHistoryEntry('optimize', '同一个输入', '第二版产出', Date.now() + 2)
+    entries = appendHistory(entries, third, 50)
+    expect(entries[entries.length - 1]?.versions).toEqual(['第一版产出'])
+    // chain folding: newest first, capped
+    const fourth = makeHistoryEntry('optimize', '同一个输入', '第三版产出', Date.now() + 3)
+    entries = appendHistory(entries, fourth, 50)
+    expect(entries[entries.length - 1]?.versions).toEqual(['第二版产出', '第一版产出'])
+    // sanitize hand-edited state: non-string versions dropped, cap enforced
+    const parsed = parseHistoryEntries([
+      { id: 'x', ts: 1, method: 'optimize', input: 'in', output: 'out', favorite: false, versions: ['v1', 42, 'v2', 'v3', 'v4', 'v5', 'v6'] },
+      { id: 'y', ts: 2, method: 'optimize', input: 'in2', output: 'out2', favorite: false, versions: 'not-an-array' },
+    ])
+    expect(parsed[0]?.versions).toEqual(['v1', 'v2', 'v3', 'v4', 'v5'])
+    expect(parsed[1]?.versions).toBeUndefined()
+  })
+
   it('history dedupe, cap clamping and long previews', () => {
     const a = makeHistoryEntry('iterate', 'same', 'out', 9)
     const again = makeHistoryEntry('iterate', 'same', 'out', 9)

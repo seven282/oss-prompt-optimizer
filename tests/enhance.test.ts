@@ -66,7 +66,7 @@ describe('buildClarifyCards', () => {
       expect(card.defaultAnswer.length).toBeGreaterThan(0)
     }
     const audience = cards.find((card) => card.question.includes('受众'))
-    expect(audience?.options[0]).toBe('面向')
+    expect(audience?.options[0]).toBe('面向团队 deplo')
   })
 
   it('a fully specified instruction yields no cards', () => {

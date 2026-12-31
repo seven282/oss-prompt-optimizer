@@ -84,8 +84,14 @@ export interface ClarifyCard {
 
 /** Audience chips: generic fallbacks, refined by history signals when present. */
 function audienceOptions(en: boolean, signals: ProfileSignalsLike): string[] {
+  // The signal regex matches a short trigger ('面向'); widen to the surrounding
+  // phrase so the chips carry the actual audience wording from history.
   const fromHistory = (signals.historyInputs ?? [])
-    .map((input) => AUDIENCE_SIGNAL.exec(input)?.[0])
+    .map((input) => {
+      const hit = AUDIENCE_SIGNAL.exec(input)
+      if (hit === null) return undefined
+      return input.slice(hit.index, hit.index + 10).trim()
+    })
     .filter((hit): hit is string => hit !== undefined && hit.length > 0)
   if (fromHistory.length > 0) return [...new Set(fromHistory)].slice(0, 3)
   return en

@@ -908,6 +908,47 @@ describe('/optimize --client protocol (batch 3)', () => {
     expect(result.text).toMatch(/^OPTIMIZE_ERROR:[A-Z_]+\n/)
   })
 
+  it('covers the client-op data-shape fallbacks and error catch arms', async () => {
+    const { commands } = makeService(() => textStream(FOUR_SECTIONS))
+    const handler = commands.find((c) => c.name === 'optimize')!
+    // payload without draft / lastOptimized: the typeof guards fall back to ''
+    await expect(handler.handler(client({ op: 'optimize', runId: 's1' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:') })
+    await expect(handler.handler(client({ op: 'iterate', runId: 's2', direction: 'concise' })))
+      .resolves.toMatchObject({ kind: 'error', text: expect.stringContaining('OPTIMIZE_ERROR:') })
+    // context provided: the spread branch with a non-empty context
+    const withContext = await handler.handler(client({ op: 'iterate', runId: 's3', lastOptimized: FOUR_SECTIONS, direction: 'concise', context: '背景' })) as { kind: string; text: string }
+    expect(withContext.kind).toBe('success')
+  })
+
+  it('maps non-Error throws and empty messages through the catch arm', async () => {
+    const throwing = makeService(() => { throw 'plain string boom' })
+    const handler = throwing.commands.find((c) => c.name === 'optimize')!
+    const result = await handler.handler({ commandId: 'c1', agent: {}, rawInput: 'x', signal: undefined as never }) as { kind: string; text: string }
+    expect(result.kind).toBe('error')
+    expect(result.text).toContain('plain string boom')
+    const empty = makeService(() => { throw new Error('') })
+    const handler2 = empty.commands.find((c) => c.name === 'optimize')!
+    const result2 = await handler2.handler({ commandId: 'c2', agent: {}, rawInput: 'x', signal: undefined as never }) as { kind: string; text: string }
+    expect(result2.kind).toBe('error')
+    expect(result2.text.length).toBeGreaterThan(0)
+  })
+
+  it('carries the ENHANCE header when the pipeline ran enhanced, and none when off', async () => {
+    const enhanced = makeService(() => textStream(FOUR_SECTIONS), { ...DEFAULT_CONFIG, enhanceMode: 'full' })
+    const enhHandler = enhanced.commands.find((c) => c.name === 'optimize')!
+    const enhancedResult = await enhHandler.handler(client({ op: 'optimize', runId: 'e1', draft: '帮我写个脚本' })) as { kind: string; text: string }
+    expect(enhancedResult.kind).toBe('success')
+    expect(enhancedResult.text).toMatch(/^OPTIMIZE_RESULT:PREVIEW=[01]\nENHANCE=\{[^\n]*\}\n/)
+    expect(enhancedResult.text).toContain('"profileApplied"')
+
+    const legacy = makeService(() => textStream(FOUR_SECTIONS))
+    const legacyHandler = legacy.commands.find((c) => c.name === 'optimize')!
+    const legacyResult = await legacyHandler.handler(client({ op: 'optimize', runId: 'e2', draft: '帮我写个脚本' })) as { kind: string; text: string }
+    expect(legacyResult.kind).toBe('success')
+    expect(legacyResult.text).toMatch(/^OPTIMIZE_RESULT:PREVIEW=[01]\n(?!ENHANCE=)/)
+  })
+
   it('iterates in a direction and reports progress registry state', async () => {
     const { commands } = makeService(() => textStream(FOUR_SECTIONS))
     const handler = commands.find((c) => c.name === 'optimize')!
