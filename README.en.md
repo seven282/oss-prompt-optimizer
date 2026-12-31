@@ -133,6 +133,9 @@ takes effect. Then pick any entry point:
   acceptance / terms) with an "applied" line on top; re-optimizing the same input folds the previous
   output into favorite versions (cap 5); the settings panel gets a manual UI-language toggle
   (follow host / zh / en).
+- **Arena comparison** — with `selectCandidates > 1` the preview card shows a candidate
+  comparison: adopted index, reason (challenger won / baseline kept / only eligible) and per-match
+  pairwise verdicts; counts and verdicts only, never judge reasoning.
 - **Adoption signal (stage three)** — `/optimize --stats` gains ENHRUNS / ENHANS: enhanced runs and
   answered clarifying cards, the server-side proxy for enhancement engagement.
 - **Host feedback signal** — reads the host's `messageFeedback` (human thumbs up/down) and turns it

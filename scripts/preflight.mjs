@@ -767,6 +767,81 @@ checkDesktopCompatibility()
 checkEvalGrader()
 checkSettingsInBrowser()
 checkDocsConsistency()
+checkOfflineQualityGate()
+
+// ---------------------------------------------------------------------------
+// P13 — offline quality gate (format + coverage aggregate)
+// ---------------------------------------------------------------------------
+
+/**
+ * The fast path (`--offline --skip-tests`) skipped the coverage and format
+ * gates, and that is exactly how 1.14.60 shipped with branches at 94.44%
+ * (floor 95) and went red in CI after publish. This step closes the blind
+ * spot: it runs the format check and the full suite WITH coverage, then
+ * asserts the aggregate floor the CI gate enforces. Costs ~40s in exchange
+ * for "preflight green == CI green".
+ */
+function checkOfflineQualityGate() {
+  if (!(skipTests && offline)) {
+    record('P13', 'offline quality gate', SKIP, 'not the fast path (full P4/test path covers this)')
+    return
+  }
+  const formatScript = join(root, 'scripts', 'check-format.mjs')
+  if (!existsSync(formatScript)) {
+    record('P13', 'offline quality gate', FAIL, 'scripts/check-format.mjs is missing')
+    return
+  }
+  try {
+    execFileSync(process.execPath, [formatScript], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (error) {
+    const out = `${error.stdout ?? ''}${error.stderr ?? ''}`.trim()
+    record('P13', 'offline quality gate', FAIL, out.split(/\r?\n/).slice(-3).join(' | '))
+    return
+  }
+  let stdout = ''
+  try {
+    stdout = execFileSync(process.execPath, [join(root, 'node_modules', 'vitest', 'vitest.mjs'), 'run', '--coverage', '--reporter', 'dot'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000, maxBuffer: 64 * 1024 * 1024,
+    })
+  } catch (error) {
+    const out = `${error.stdout ?? ''}${error.stderr ?? ''}`.trim()
+    record('P13', 'offline quality gate', FAIL, out.split(/\r?\n/).slice(-4).join(' | '))
+    return
+  }
+  // The human-readable aggregate line is printed by check-coverage.mjs, which
+  // the full (non-offline) path runs. Here we compute the src/ aggregate
+  // branches directly from the v8 JSON report.
+  const reportPath = join(root, 'coverage', 'coverage-final.json')
+  if (!existsSync(reportPath)) {
+    record('P13', 'offline quality gate', FAIL, 'coverage/coverage-final.json was not produced')
+    return
+  }
+  const report = JSON.parse(readFileSync(reportPath, 'utf8'))
+  let total = 0
+  let hit = 0
+  const srcMark = `${sep}src${sep}`
+  for (const [file, coverage] of Object.entries(report)) {
+    if (!file.includes(srcMark)) continue
+    const branchMap = coverage.branchMap ?? {}
+    const branchCounts = coverage.b ?? {}
+    for (const key of Object.keys(branchMap)) {
+      for (const count of branchCounts[key] ?? []) {
+        total++
+        if (count > 0) hit++
+      }
+    }
+  }
+  if (total === 0) {
+    record('P13', 'offline quality gate', FAIL, 'no branch entries found in the coverage report')
+    return
+  }
+  const branches = Math.round(100 * hit / total * 100) / 100
+  if (branches < 95) {
+    record('P13', 'offline quality gate', FAIL, `branches ${branches}% < floor 95% — write branch tests before shipping`)
+    return
+  }
+  record('P13', 'offline quality gate', PASS, `format ok; src branches ${branches}% ≥ 95% (${hit}/${total})`)
+}
 
 let failed = 0
 let warned = 0

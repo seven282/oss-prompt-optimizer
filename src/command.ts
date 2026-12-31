@@ -194,10 +194,28 @@ export function registerOptimizeCommand(ctx: Context, service: PromptOptimizerSe
         // Enhancement pipeline stage one: carry the report so the preview can
         // show "this enhancement added ..." and color the diff by element.
         const report = result.enhanceReport
-        const text = report
+        // Best-of-N selection (Arena panel): counts and verdicts only — never
+        // judge reasoning, which would quote the prompt.
+        const selection = result.selection
+        let text = report
           ? `ENHANCE=${JSON.stringify({ mode: report.mode, profileApplied: report.profileApplied, applied: report.applied })}
 ${result.prompt}`
           : result.prompt
+        if (selection !== undefined) {
+          text = `SEL=${JSON.stringify({
+            chosenIndex: selection.chosenIndex,
+            reason: selection.reason,
+            mode: selection.mode ?? 'pointwise',
+            eligible: selection.eligible,
+            candidates: selection.scores.length,
+            matches: (selection.pairwise ?? []).map((match) => ({
+              holder: match.holder,
+              challenger: match.challenger,
+              won: match.challengerWon,
+            })),
+          })}
+${text}`
+        }
         return clientSuccess(service.isPreviewBeforeWrite(), text)
       }
       return clientError(result.errorCode ?? OptimizeErrorCode.UNKNOWN, result.error ?? 'prompt-optimize: 优化失败')

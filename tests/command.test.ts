@@ -934,6 +934,14 @@ describe('/optimize --client protocol (batch 3)', () => {
     expect(result2.text.length).toBeGreaterThan(0)
   })
 
+  it('carries the SEL header when best-of-N selection ran', async () => {
+    const sel = makeService(() => textStream(FOUR_SECTIONS), { ...DEFAULT_CONFIG, selectCandidates: 2, selectJudge: false })
+    const selHandler = sel.commands.find((c) => c.name === 'optimize')!
+    const selResult = await selHandler.handler(client({ op: 'optimize', runId: 'sel1', draft: '帮我写个脚本' })) as { kind: string; text: string }
+    expect(selResult.kind).toBe('success')
+    expect(selResult.text).toMatch(/^OPTIMIZE_RESULT:PREVIEW=[01]\nSEL=\{"chosenIndex":[01],"reason":"[a-z-]+","mode":"pointwise","eligible":\d,"candidates":2,"matches":\[\]\}\n/)
+  })
+
   it('carries the ENHANCE header when the pipeline ran enhanced, and none when off', async () => {
     const enhanced = makeService(() => textStream(FOUR_SECTIONS), { ...DEFAULT_CONFIG, enhanceMode: 'full' })
     const enhHandler = enhanced.commands.find((c) => c.name === 'optimize')!
@@ -946,7 +954,7 @@ describe('/optimize --client protocol (batch 3)', () => {
     const legacyHandler = legacy.commands.find((c) => c.name === 'optimize')!
     const legacyResult = await legacyHandler.handler(client({ op: 'optimize', runId: 'e2', draft: '帮我写个脚本' })) as { kind: string; text: string }
     expect(legacyResult.kind).toBe('success')
-    expect(legacyResult.text).toMatch(/^OPTIMIZE_RESULT:PREVIEW=[01]\n(?!ENHANCE=)/)
+    expect(legacyResult.text).toMatch(/^OPTIMIZE_RESULT:PREVIEW=[01]\n(?!ENHANCE=)(?!SEL=)/)
   })
 
   it('iterates in a direction and reports progress registry state', async () => {
