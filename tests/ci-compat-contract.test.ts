@@ -61,6 +61,7 @@ describe('compat-matrix contract', () => {
       '0.2.2-rc.1': 24,
       '0.2.2-rc.5': 24,
       '0.3.0-rc.4': 24,
+      '0.4.0-rc.2': 24,
     }
     const { pullRequest, full } = compatLegs()
     for (const leg of [...full, ...pullRequest]) {

@@ -104,7 +104,7 @@ const TERMINALS = new Set(['compatible', 'incompatible', 'unknown'])
  * (rc.5 host packages and exports probed on 2026-11-24). `0.3.0-rc.4` is the
  * current web/desktop release line (npm `latest`, desktop download alias).
  */
-const SERVED_DSH_RELEASES = ['0.2.0-rc.2', '0.2.1-rc.3', '0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.4']
+const SERVED_DSH_RELEASES = ['0.2.0-rc.2', '0.2.1-rc.3', '0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.4', '0.4.0-rc.2']
 
 describe('manifest contract — runtime artifacts survive into a fixed commit', () => {
   it('declares at least one runtime path', () => {

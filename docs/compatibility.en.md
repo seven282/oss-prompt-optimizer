@@ -128,17 +128,18 @@ what DSH STORE treats as installable evidence.
 
 | Surface | Declared releases | Evidence |
 |---|---|---|
-| web (`dsh` CLI / `dsh web`) | `0.2.0-rc.2`, `0.2.1-rc.3`, `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.4` | E3 throwaway profile: install → start → uninstall (CI `compat-matrix`, one leg per release) |
+| web (`dsh` CLI / `dsh web`) | `0.2.0-rc.2`, `0.2.1-rc.3`, `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.4`, `0.4.0-rc.2` | E3 throwaway profile: install → start → uninstall (CI `compat-matrix`, one leg per release) |
 | desktop (runtime inside `app.asar`) | `0.2.1-rc.3`, `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.4` (official desktop download, same release) | P9 reads the tuple and inject package versions from the local `app.asar`; daily desktop use |
 | No longer declared | `< 0.2.0-rc.2` | No `configForms`; the settings surface can only be read-only |
 
 To add or retire a release the bar is: **E3 really installs and boots it**.
 
 Host Node requirements move per release (`npm view @deepseek-ai/dsh@<version> engines`):
-`0.2.0-rc.2` / `0.2.1-rc.3` declare none, `0.2.2-*` declares `>=24.9.0`, and `0.3.0-rc.4`
-declares `^24.22.3 || >=26.13.1`. CI `compat-matrix` gives each leg that Node (22 for the
-first two, 24 for the rest); the plugin's own `engines.node >=22` is the store-contract
-floor and does not rise with the host — raising it would lock out claimed older hosts.
+`0.2.0-rc.2` / `0.2.1-rc.3` declare none, `0.2.2-*` declares `>=24.9.0`;
+`0.3.0-rc.4` and `0.4.0-rc.2` declare `^24.22.3 || >=26.13.1`. CI `compat-matrix` gives
+each leg that Node (22 for the first two, 24 for the rest); the plugin's own
+`engines.node >=22` is the store-contract floor and does not rise with the
+host — raising it would lock out claimed older hosts.
 A green typecheck is not evidence.
 
 ## 6. How to verify after upgrading dsh

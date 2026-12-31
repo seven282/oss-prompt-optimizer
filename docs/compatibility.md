@@ -112,14 +112,14 @@ prompt-optimizer: host compat DEGRADED (defineTool=MISSING …) — defineTool: 
 
 | 面 | 已声明版本 | 证据 |
 |---|---|---|
-| web（`dsh` CLI / `dsh web`） | `0.2.0-rc.2`、`0.2.1-rc.3`、`0.2.2-rc.1`、`0.2.2-rc.5`、`0.3.0-rc.4` | E3 一次性 Profile 安装→启动→卸载（CI `compat-matrix` 每档各跑一遍） |
+| web（`dsh` CLI / `dsh web`） | `0.2.0-rc.2`、`0.2.1-rc.3`、`0.2.2-rc.1`、`0.2.2-rc.5`、`0.3.0-rc.4`、`0.4.0-rc.2` | E3 一次性 Profile 安装→启动→卸载（CI `compat-matrix` 每档各跑一遍） |
 | desktop（`app.asar` 内置 runtime） | `0.2.1-rc.3`、`0.2.2-rc.1`、`0.2.2-rc.5`、`0.3.0-rc.4`（官方桌面下载同版） | P9 读本机 `app.asar` 的元组与 inject 包版本；桌面端日常使用 |
 | 不再声明 | `< 0.2.0-rc.2` | 无 `configForms`，设置面只能只读 |
 
 新增/退役一档的判据：**E3 真的装上并起得来**才算 `compatible`，只跑通 typecheck 不算。
 
 宿主 Node 要求随版本走（`npm view @deepseek-ai/dsh@<版本> engines`）：`0.2.0-rc.2` /
-`0.2.1-rc.3` 未声明，`0.2.2-*` 为 `>=24.9.0`，`0.3.0-rc.4` 为 `^24.22.3 || >=26.13.1`。
+`0.2.1-rc.3` 未声明，`0.2.2-*` 为 `>=24.9.0`，`0.3.0-rc.4` / `0.4.0-rc.2` 为 `^24.22.3 || >=26.13.1`。
 CI `compat-matrix` 每档按此配 Node（前两档 22、其余 24）；插件自身 `engines.node >=22`
 是上架契约下限，不随宿主抬高——抬高会让仍声明兼容的旧宿主装不上。
 

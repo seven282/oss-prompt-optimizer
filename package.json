@@ -1,6 +1,6 @@
 {
   "name": "oss-prompt-optimizer",
-  "version": "1.14.4",
+  "version": "1.14.5",
   "description": "DeepSeek Harness (dsh) plugin: one click or shortcut turns a rough instruction into a professional prompt — plain, Role/Task/Goal or four-section output, variable fidelity, opt-in history/favorites, and a built-in eval A/B gate. No direct API calls, no credentials.",
   "repository": {
     "type": "git",
@@ -58,20 +58,21 @@
   "packageManager": "pnpm@12.10.0",
   "engines": {
     "node": ">=22",
-    "dsh": "^0.2.0-rc.2 || ^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.3.0-rc.4"
+    "dsh": "^0.2.0-rc.2 || ^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.3.0-rc.4 || ^0.4.0-rc.2"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "compatibility": {
-      "dsh": "^0.2.0-rc.2 || ^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.3.0-rc.4",
+      "dsh": "^0.2.0-rc.2 || ^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.3.0-rc.4 || ^0.4.0-rc.2",
       "dshReleases": {
         "0.2.0-rc.2": "compatible",
         "0.2.1-rc.3": "compatible",
         "0.2.2-rc.1": "compatible",
         "0.2.2-rc.5": "compatible",
-        "0.3.0-rc.4": "compatible"
+        "0.3.0-rc.4": "compatible",
+     "0.4.0-rc.2": "compatible"
       }
     },
     "client": {

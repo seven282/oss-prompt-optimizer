@@ -33,7 +33,7 @@ pnpm check:format     # 零依赖格式检查：尾随空白 / 末尾换行 / ta
   覆盖率门禁（src 四维 ≥95% + 每文件下限 + client ratchet）与 `check:docs --strict` / `check:format`
   只在 Node 22 档跑（阈值是单一口径数字，两档重复测量只会制造抖动），未覆盖清单进 job summary；
   Node 24 档跑 typecheck + test + build + preflight，守 `engines.node >=22` 之上的新运行时。
-  `compat-matrix`：PR 只跑最新一档（`0.3.0-rc.4`，Node 24），main/dispatch 跑 `dshReleases` 全部五档
+  `compat-matrix`：PR 只跑最新一档（`0.4.0-rc.2`，Node 24），main/dispatch 跑 `dshReleases` 全部六档
   （每档 Node 按宿主 engines：前两档 22、其余 24），矩阵与 `package.json` 的单一事实源由
   `tests/ci-compat-contract.test.ts` 守着；E3 证据缺失即红（`if-no-files-found: error`），
   每档另存实际解析的宿主依赖树（`npm ls --json` artifact）。
@@ -204,7 +204,7 @@ P1–P12 各自证明什么、每步的反向控制，见 `docs/compatibility.md
 
 - **上架契约字段**：`engines.node >=22`、`engines.dsh` 与 `dsh.compatibility.dsh` 同值、
   `dsh.compatibility.dshReleases` 逐精确版本记录。范围**必须逐 tuple 用 `||` 枚举**——`>=0.1.5-rc.1 <0.2.0`
-  按 semver 预发布规则**匹配不到 `0.1.6-alpha.2`**。当前声明 **`^0.2.0-rc.2 || ^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.3.0-rc.4`**
+  按 semver 预发布规则**匹配不到 `0.1.6-alpha.2`**。当前声明 **`^0.2.0-rc.2 || ^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.3.0-rc.4 || ^0.4.0-rc.2`**
   （CLI/web 与桌面 `dsh-desktop-runtime` 各占一个 tuple，P9 实测桌面那档；各档都由 CI `compat-matrix`
   跑 E3 真机）。`0.2.0-rc.2` 是设置面契约 `ctx.configForms` + volatile 表单落地的第一版，更早的不声明。
   由 `tests/manifest-contract.test.ts` + P8/P9 + `compat-matrix` 守着。

@@ -8,6 +8,26 @@
 - 版本号遵循十进制进位：末尾 +1，满 10 向前进位（`1.3.9` + 1 = `1.4.0`），**不会出现尾位 ≥ 10**。
 - 已发布的历史条目**不再改写**；本条约定适用于新条目。
 
+## [1.14.5] - 2026-12-31
+
+**兼容面扩至 dsh 0.4.0-rc.2**：清单 `engines.dsh` / `dsh.compatibility.dsh` 追加
+`^0.4.0-rc.2`，`dshReleases` 增加 `0.4.0-rc.2: compatible` 判决。运行时零代码改动——
+能力探测（defineTool / createUserMessage / BlockAssembler）在该宿主上全 `ok`，
+无降级 WARN；此前 0.4 宿主仅因清单枚举未覆盖而拒绝安装。
+
+### Added
+
+- **dsh 0.4.0-rc.2 兼容判决**：独立目录安装宿主，实机取证
+  安装→`--dump-config` 装配→`dsh web` 启动 HTTP 200→卸载全部通过；
+  CI `compat-matrix` main/dispatch 新增该档（Node 24，随宿主
+  `^24.22.3 || >=26.13.1`），PR 快速道改为只跑最新档。
+
+### Changed
+
+- 清单与文档同步：`README`（中英）、`docs/compatibility`（中英）、
+  `AGENTS.md`、`SECURITY.md` 的声明范围与已验证版本列表追加 `0.4.0-rc.2`；
+  `tests/manifest-contract` / `tests/ci-compat-contract` 补对应断言。
+
 ## [1.14.4] - 2026-12-24
 
 **P-E（缓存/效率）+ 桌面 P9 清单**：缓存键补全与版本指纹、fuzzy
